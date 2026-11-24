@@ -1,0 +1,19 @@
+{
+  // Format .java files with the Red Hat Java extension when saving.
+  "[java]": {
+    "editor.defaultFormatter": "redhat.java",
+    "editor.formatOnSave": true
+  },
+
+  // Compile and check Java code against JDK 21 (records etc.), not the older Java 11 on this machine.
+  "java.configuration.runtimes": [
+    {
+      "name": "JavaSE-21",
+      "path": "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
+      "default": true
+    }
+  ],
+
+  // Re-configure automatically when build files change (useful once Gradle is added).
+  "java.configuration.updateBuildConfiguration": "automatic"
+}

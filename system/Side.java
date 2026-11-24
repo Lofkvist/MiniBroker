@@ -1,0 +1,1 @@
+enum Side { BUY, SELL }
