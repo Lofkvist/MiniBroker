@@ -1,4 +1,6 @@
-record Trade(long tradeId,
+package se.lofkvist.minibroker.engine;
+
+public record Trade(long tradeId,
                 long buyOrderId,
                 long buyAccountId,
                 long sellOrderId,

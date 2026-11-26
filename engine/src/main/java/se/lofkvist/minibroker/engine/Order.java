@@ -1,4 +1,6 @@
-class Order {
+package se.lofkvist.minibroker.engine;
+
+public class Order {
     private final long orderId;
     private final long accountId;
     private final Side side;
@@ -8,7 +10,7 @@ class Order {
     private final long seq;
     private long remaining;
 
-    Order(long orderId, long accountId, Side side, OrderType orderType, long price, long quantity, long seq) {
+    public Order(long orderId, long accountId, Side side, OrderType orderType, long price, long quantity, long seq) {
         this.orderId = orderId;
         this.accountId = accountId;
         this.side = side;

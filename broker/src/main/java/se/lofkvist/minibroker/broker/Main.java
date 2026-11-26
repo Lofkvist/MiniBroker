@@ -1,3 +1,9 @@
+package se.lofkvist.minibroker.broker;
+
+import se.lofkvist.minibroker.engine.Order;
+import se.lofkvist.minibroker.engine.OrderType;
+import se.lofkvist.minibroker.engine.Side;
+
 public class Main {
     public static void main(String[] args) {
         // Two accounts

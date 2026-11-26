@@ -1,3 +1,7 @@
 # Compiled Java output
 out/
 *.class
+
+# Gradle
+.gradle/
+build/

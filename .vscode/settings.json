@@ -14,6 +14,11 @@
     }
   ],
 
-  // Re-configure automatically when build files change (useful once Gradle is added).
+  // Run Gradle with JDK 21 too (VS Code started from the Dock doesn't see ~/.zshrc).
+  "java.import.gradle.java.home": "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home",
+  // Use the project's ./gradlew (and its Gradle version) when importing.
+  "java.import.gradle.wrapper.enabled": true,
+
+  // Re-configure automatically when build files change.
   "java.configuration.updateBuildConfiguration": "automatic"
 }
