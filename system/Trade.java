@@ -5,4 +5,4 @@ record Trade(long tradeId,
                 long sellAccountId,
                 long price,
                 long quantity) {
-}
+};
