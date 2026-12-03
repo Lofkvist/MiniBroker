@@ -33,4 +33,56 @@ public class Order {
         this.status = status;
         this.createdAt = createdAt;
     }
+
+    // Getters
+    public long orderId() {
+        return orderId;
+    }
+
+    public OrderStatus status() {
+        return status;
+    }
+
+    public long accountId() {
+        return accountId;
+    }
+
+    public Instant createdAt() {
+        return createdAt;
+    }
+
+    public Side side() {
+        return side;
+    }
+
+    public OrderType orderType() {
+        return orderType;
+    }
+
+    public long price() {
+        return price;
+    }
+
+    public long quantity() {
+        return quantity;
+    }
+
+    public long remaining() {
+        return remaining;
+    }
+
+    // Setters
+    public void cancel() {
+        this.status = OrderStatus.CANCELLED;
+    }
+
+    // Reduce what's left after a trade of qty shares.
+    public void fill(long qty) {
+        this.remaining -= qty;
+        if (this.remaining == 0) {
+            this.status = OrderStatus.FILLED;
+        } else {
+            this.status = OrderStatus.PARTIALLY_FILLED;
+        }
+    }
 }
