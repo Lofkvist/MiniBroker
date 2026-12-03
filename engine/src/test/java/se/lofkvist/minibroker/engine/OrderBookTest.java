@@ -1,6 +1,8 @@
 package se.lofkvist.minibroker.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -295,6 +297,159 @@ class OrderBookTest {
         assertTrue(trades.isEmpty());
         assertEquals(OrderStatus.CANCELLED, sell.status());
         assertEquals(50, bid.remaining());
+    }
+
+    // ---- Cancel -----------------------------------------------------------------
+
+    @Test
+    void cancelRemovesARestingOrderFromTheBook() {
+        Order bid = limit(1, Side.BUY, 25_000, 100);
+        book.processOrder(bid);
+
+        assertTrue(book.cancel(bid.orderId()));
+
+        assertEquals(OrderStatus.CANCELLED, bid.status());
+        assertEquals(0, book.quantityAt(Side.BUY, 25_000));
+        assertNull(book.bestBid());
+        // A seller now finds nothing to trade with
+        assertTrue(book.processOrder(limit(2, Side.SELL, 25_000, 100)).isEmpty());
+    }
+
+    @Test
+    void cancelLeavesOtherOrdersAtTheSamePriceInPlace() {
+        Order first = limit(1, Side.BUY, 25_000, 100);
+        Order second = limit(2, Side.BUY, 25_000, 40);
+        book.processOrder(first);
+        book.processOrder(second);
+
+        assertTrue(book.cancel(first.orderId()));
+
+        assertEquals(40, book.quantityAt(Side.BUY, 25_000));
+        assertEquals(25_000L, book.bestBid());
+        // The remaining order still trades
+        Order sell = limit(3, Side.SELL, 25_000, 40);
+        List<Trade> trades = book.processOrder(sell);
+        assertEquals(1, trades.size());
+        assertTrade(trades.get(0), second, sell, 25_000, 40);
+    }
+
+    @Test
+    void cancelAPartiallyFilledOrderKeepsWhatWasFilled() {
+        Order bid = limit(1, Side.BUY, 25_000, 100);
+        book.processOrder(bid);
+        book.processOrder(limit(2, Side.SELL, 25_000, 40));
+
+        assertTrue(book.cancel(bid.orderId()));
+
+        assertEquals(60, bid.remaining()); // the unfilled part, for the broker to release
+        assertEquals(OrderStatus.CANCELLED, bid.status());
+        assertNull(book.bestBid());
+    }
+
+    @Test
+    void cancelUnknownOrderReturnsFalse() {
+        assertFalse(book.cancel(999));
+    }
+
+    @Test
+    void cancelTwiceReturnsFalseTheSecondTime() {
+        Order bid = limit(1, Side.BUY, 25_000, 100);
+        book.processOrder(bid);
+
+        assertTrue(book.cancel(bid.orderId()));
+        assertFalse(book.cancel(bid.orderId()));
+    }
+
+    @Test
+    void cancelAFilledOrderReturnsFalseAndKeepsItFilled() {
+        Order ask = limit(1, Side.SELL, 25_000, 50);
+        book.processOrder(ask);
+        book.processOrder(limit(2, Side.BUY, 25_000, 50));
+
+        assertFalse(book.cancel(ask.orderId()));
+        assertEquals(OrderStatus.FILLED, ask.status());
+    }
+
+    // ---- Self-trade prevention --------------------------------------------------
+
+    @Test
+    void orderCrossingOwnRestingOrderIsCancelledWithoutTrading() {
+        Order ownBid = limit(1, Side.BUY, 25_000, 100);
+        book.processOrder(ownBid);
+
+        Order ownSell = limit(1, Side.SELL, 24_900, 50); // same account, crosses its own bid
+        List<Trade> trades = book.processOrder(ownSell);
+
+        assertTrue(trades.isEmpty());
+        assertEquals(OrderStatus.CANCELLED, ownSell.status());
+        // The LIMIT leftover did not rest: no ask, so the book is not crossed
+        assertNull(book.bestAsk());
+        // The resting bid is untouched
+        assertEquals(100, ownBid.remaining());
+        assertEquals(OrderStatus.NEW, ownBid.status());
+    }
+
+    @Test
+    void tradesWithOthersBeforeReachingOwnOrderStillHappen() {
+        Order othersAsk = limit(2, Side.SELL, 25_000, 30); // older: first in line
+        Order ownAsk = limit(1, Side.SELL, 25_000, 50); // newer: behind it
+        book.processOrder(othersAsk);
+        book.processOrder(ownAsk);
+
+        Order buy = limit(1, Side.BUY, 25_000, 80);
+        List<Trade> trades = book.processOrder(buy);
+
+        // Trades 30 with the other account, then stops at its own order
+        assertEquals(1, trades.size());
+        assertTrade(trades.get(0), buy, othersAsk, 25_000, 30);
+        assertEquals(50, buy.remaining());
+        assertEquals(OrderStatus.CANCELLED, buy.status());
+        assertNull(book.bestBid()); // the leftover 50 did not rest
+        assertEquals(50, ownAsk.remaining()); // own order untouched
+    }
+
+    @Test
+    void opposingOrdersThatDoNotCrossCanBothRest() {
+        Order ownBid = limit(1, Side.BUY, 24_900, 100);
+        Order ownAsk = limit(1, Side.SELL, 25_100, 100);
+
+        assertTrue(book.processOrder(ownBid).isEmpty());
+        assertTrue(book.processOrder(ownAsk).isEmpty());
+
+        // Both are in the book, like a market maker's quotes
+        assertEquals(24_900L, book.bestBid());
+        assertEquals(25_100L, book.bestAsk());
+        assertEquals(OrderStatus.NEW, ownBid.status());
+        assertEquals(OrderStatus.NEW, ownAsk.status());
+    }
+
+    @Test
+    void fokStoppedByOwnOrderIsCancelledEvenIfOthersHaveEnoughBehindIt() {
+        Order ownAsk = limit(1, Side.SELL, 25_000, 50); // first in line
+        Order othersAsk = limit(2, Side.SELL, 25_000, 50); // enough, but behind the own order
+        book.processOrder(ownAsk);
+        book.processOrder(othersAsk);
+
+        Order buy = order(1, Side.BUY, OrderType.FOK, 25_000, 50);
+        List<Trade> trades = book.processOrder(buy);
+
+        assertTrue(trades.isEmpty());
+        assertEquals(OrderStatus.CANCELLED, buy.status());
+        assertEquals(50, ownAsk.remaining());
+        assertEquals(50, othersAsk.remaining());
+    }
+
+    @Test
+    void marketOrderReachingOwnOrderIsCancelled() {
+        Order ownAsk = limit(1, Side.SELL, 25_000, 50);
+        book.processOrder(ownAsk);
+
+        Order buy = order(1, Side.BUY, OrderType.MARKET, 0, 50);
+        List<Trade> trades = book.processOrder(buy);
+
+        assertTrue(trades.isEmpty());
+        assertEquals(OrderStatus.CANCELLED, buy.status());
+        assertEquals(50, ownAsk.remaining());
     }
 
     // ---- Your first test --------------------------------------------------------

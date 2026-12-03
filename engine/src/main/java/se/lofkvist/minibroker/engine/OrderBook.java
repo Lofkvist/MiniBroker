@@ -3,6 +3,7 @@ package se.lofkvist.minibroker.engine;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.TreeMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,12 @@ public class OrderBook {
     // price -> queue of orders at that price
     private final TreeMap<Long, ArrayDeque<Order>> bids = new TreeMap<>(Collections.reverseOrder()); // highest first
     private final TreeMap<Long, ArrayDeque<Order>> asks = new TreeMap<>(); // lowest first
+
+    // Index: order id -> resting order, so cancel can find an order without
+    // searching
+    // every price level. Must always contain exactly the orders resting in bids and
+    // asks.
+    private final Map<Long, Order> ordersById = new HashMap<>();
 
     private long nextTradeId = 1; // the engine assigns trade ids
 
@@ -57,6 +64,12 @@ public class OrderBook {
         // Match as much as possible
         List<Trade> trades = match(order);
 
+        // Stopped by self-trade prevention: the leftover must not rest, even for LIMIT,
+        // or it would cross the account's own resting order.
+        if (order.status() == OrderStatus.CANCELLED) {
+            return trades;
+        }
+
         // Leftover: LIMIT → into the book, the others → cancelled
         if (order.remaining() > 0 && order.orderType() == OrderType.LIMIT) {
             // Orders remaining and LIMIT order → into the book
@@ -65,6 +78,9 @@ public class OrderBook {
             } else {
                 asks.computeIfAbsent(order.price(), p -> new ArrayDeque<>()).addLast(order);
             }
+
+            // Order is in book, add to ordersById
+            ordersById.put(order.orderId(), order);
         } else if (order.remaining() > 0) {
             order.cancel();
         }
@@ -90,6 +106,12 @@ public class OrderBook {
             }
 
             for (Order resting : level.getValue()) {
+                // Matching would stop at the account's own order (self-trade prevention),
+                // so nothing beyond it counts. We haven't reached the quantity yet.
+                if (resting.accountId() == order.accountId()) {
+                    return false;
+                }
+
                 // Add the resting order's remaining quantity to available
                 available += resting.remaining();
 
@@ -129,6 +151,14 @@ public class OrderBook {
             // Trade with the oldest order at this price
             ArrayDeque<Order> queue = best.getValue();
             Order resting = queue.peekFirst();
+
+            // Self-trade prevention: an account never trades with itself.
+            // Cancel what's left of the incoming order and stop matching.
+            if (resting.accountId() == incoming.accountId()) {
+                incoming.cancel();
+                break;
+            }
+
             long qty = Math.min(incoming.remaining(), resting.remaining());
 
             Order buy = (incoming.side() == Side.BUY) ? incoming : resting;
@@ -143,11 +173,42 @@ public class OrderBook {
             // empty
             if (resting.remaining() == 0) {
                 queue.pollFirst();
+                // Order left the book, remove from index
+                ordersById.remove(resting.orderId());
+
                 if (queue.isEmpty()) {
                     opposite.remove(levelPrice);
                 }
             }
         }
         return trades;
+    }
+
+    // Cancels a resting order. Returns false if it isn't in the book
+    // (already filled, already cancelled, or unknown).
+    public boolean cancel(long orderId) {
+        Order ord = ordersById.get(orderId);
+
+        if (ord == null) {
+            // Order not in index map
+            return false;
+        }
+
+        long price = ord.price();
+        Side side = ord.side();
+
+        // Get its side and price and remove it
+        ArrayDeque<Order> queue = (side == Side.BUY ? bids : asks).get(price);
+        queue.remove(ord);
+
+        if (queue.isEmpty()) {
+            (side == Side.BUY ? bids : asks).remove(price);
+        }
+
+        // Remove from ordersById, call cancel() on the order
+        ordersById.remove(orderId);
+        ord.cancel();
+
+        return true;
     }
 }
