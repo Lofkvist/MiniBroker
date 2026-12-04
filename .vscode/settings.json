@@ -2,7 +2,11 @@
   // Format .java files with the Red Hat Java extension when saving.
   "[java]": {
     "editor.defaultFormatter": "redhat.java",
-    "editor.formatOnSave": true
+    "editor.formatOnSave": true,
+    // Indent with 4 spaces; don't guess the indentation from each file's existing contents.
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.detectIndentation": false
   },
 
   // Use the project's ./gradlew (and its Gradle version) when importing.
