@@ -1,6 +1,5 @@
 package se.lofkvist.minibroker.broker;
 
-import java.sql.SQLException;
 import java.util.Objects;
 
 import org.flywaydb.core.Flyway;
@@ -8,7 +7,7 @@ import org.flywaydb.core.api.output.MigrateResult;
 import org.postgresql.ds.PGSimpleDataSource;
 
 public class Main {
-    public static void main(String[] args) throws SQLException {
+    public static void main(String[] args) {
         // Database settings from the environment, defaulting to the Docker Compose
         // database.
         String dbUrl = Objects.requireNonNullElse(System.getenv("MINIBROKER_DB_URL"),
@@ -36,10 +35,6 @@ public class Main {
         System.out.println("Flyway: " + result.migrationsExecuted
                 + " migration(s) applied, schema version " + schemaVersion);
 
-        Broker broker = new Broker(dataSource, new AccountRepository());
-
-        // Draft: open one customer account. Each run inserts a new row.
-        long accountId = broker.createAccount(AccountType.CUSTOMER, "ISK");
-        System.out.println("Created account " + accountId);
+        Broker broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository());
     }
 }
