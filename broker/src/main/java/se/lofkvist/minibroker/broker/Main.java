@@ -9,6 +9,8 @@ import org.postgresql.ds.PGSimpleDataSource;
 import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
 import se.lofkvist.minibroker.broker.repository.LedgerRepository;
+import se.lofkvist.minibroker.broker.repository.OrderRepository;
+import se.lofkvist.minibroker.broker.repository.PositionRepository;
 
 public class Main {
     public static void main(String[] args) {
@@ -37,6 +39,6 @@ public class Main {
                 + " migration(s) applied, schema version " + schemaVersion);
 
         Broker broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
-                new InstrumentRepository());
+                new InstrumentRepository(), new PositionRepository(), new OrderRepository());
     }
 }

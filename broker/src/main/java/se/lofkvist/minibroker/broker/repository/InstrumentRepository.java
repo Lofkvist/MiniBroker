@@ -29,8 +29,9 @@ public class InstrumentRepository {
         }
     }
 
-    // Returns the instrument, or empty if no instrument has this symbol.
-    public Optional<Instrument> findBySymbol(Connection conn, String symbol) throws SQLException {
+    // Returns the instrument, or empty if no instrument has this symbol. The symbol is
+    // the instrument's id (the table's primary key).
+    public Optional<Instrument> findById(Connection conn, String symbol) throws SQLException {
         String sql = "SELECT symbol, name, tick_size, lot_size, status "
                 + "FROM instruments WHERE symbol = ?";
 

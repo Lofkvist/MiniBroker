@@ -10,9 +10,15 @@ import se.lofkvist.minibroker.broker.domain.AccountType;
 import se.lofkvist.minibroker.broker.domain.Instrument;
 import se.lofkvist.minibroker.broker.domain.InstrumentStatus;
 import se.lofkvist.minibroker.broker.domain.OrderRequest;
+import se.lofkvist.minibroker.broker.domain.OrderRow;
+import se.lofkvist.minibroker.broker.domain.Position;
 import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
 import se.lofkvist.minibroker.broker.repository.LedgerRepository;
+import se.lofkvist.minibroker.broker.repository.OrderRepository;
+import se.lofkvist.minibroker.broker.repository.PositionRepository;
+import se.lofkvist.minibroker.engine.Order;
+import se.lofkvist.minibroker.engine.OrderType;
 import se.lofkvist.minibroker.engine.Side;
 
 // The broker's operations: accounts, money, orders. Each public operation opens a
@@ -23,13 +29,18 @@ public class Broker {
     private final AccountRepository accountRepository;
     private final LedgerRepository ledgerRepository;
     private final InstrumentRepository instrumentRepository;
+    private final PositionRepository positionRepository;
+    private final OrderRepository orderRepository;
 
     Broker(DataSource dataSource, AccountRepository accountRepository, LedgerRepository ledgerRepository,
-            InstrumentRepository instrumentRepository) {
+            InstrumentRepository instrumentRepository, PositionRepository positionRepository,
+            OrderRepository orderRepository) {
         this.dataSource = dataSource;
         this.accountRepository = accountRepository;
         this.ledgerRepository = ledgerRepository;
         this.instrumentRepository = instrumentRepository;
+        this.positionRepository = positionRepository;
+        this.orderRepository = orderRepository;
     }
 
     // Opens a new account with zero cash and returns its database-generated id.
@@ -87,7 +98,14 @@ public class Broker {
     // The request's own values were already checked by OrderRequest's compact
     // constructor. Returns the database-generated order id.
     long placeOrder(OrderRequest request) throws SQLException {
-        long orderId = 0; // TODO: replace with the id from step 3
+        // Declared out here because they are set inside the transaction below but used
+        // after it (steps 4 and 5).
+        // The stored order, from step 3: its order_id and created_at are needed later.
+        OrderRow orderRow;
+        // What step 2 reserved, kept for step 5 to release the unused part. Only one
+        // of them is used: cash (öre) for a BUY, shares for a SELL.
+        long reservedCash = 0;
+        long reservedShares = 0;
 
         // Steps 1-3: one database transaction. When it commits, the order and its
         // reservation exist together; if anything fails, neither does.
@@ -103,7 +121,7 @@ public class Broker {
                             "Only CUSTOMER accounts can place orders, not " + account.accountType());
                 }
                 // - the instrument exists and is ACTIVE
-                Instrument instrument = instrumentRepository.findBySymbol(conn, request.symbol())
+                Instrument instrument = instrumentRepository.findById(conn, request.symbol())
                         .orElseThrow(
                                 () -> new IllegalArgumentException("No instrument with symbol " + request.symbol()));
                 if (instrument.status() != InstrumentStatus.ACTIVE) {
@@ -121,21 +139,52 @@ public class Broker {
                             + request.symbol() + "'s lot size " + instrument.lotSize());
                 }
 
-                // TODO 2: reserve what the order needs
+                // 2. Reserve what the order needs. Nothing leaves the account yet: the
+                //    reservation only stops the same cash or shares being used twice.
                 if (request.side() == Side.BUY) {
-                    // - BUY: price * quantity of cash; spendable cash (cash - reserved_cash)
-                    //   must cover it, then reserved_cash goes up
-                    // - MARKET BUY has no price: reserve all spendable cash; whatever is
-                    //   not used is released when the order has finished (TODO 5)
-                }
-                // - SELL: quantity shares; spendable shares (positions.quantity -
-                //   reserved_quantity) must cover it, then reserved_quantity goes up.
-                //   Shares enter the system through securities transfers in.
+                    // BUY reserves cash: price * quantity, or for a MARKET BUY (no price)
+                    // all spendable cash; the unused part is released in step 5.
+                    long spendableCash = account.spendableCash();
 
-                // TODO 3: insert the order row (needs OrderRepository): status NEW,
-                //   remaining = quantity, RETURNING order_id and created_at.
-                //   A repeated clientOrderId for the same account is rejected by the
-                //   UNIQUE constraint. Open: what to store in orders.sequence for now.
+                    long toReserve;
+                    if (request.orderType() == OrderType.MARKET) {
+                        toReserve = spendableCash;
+                    } else {
+                        // multiplyExact throws instead of silently overflowing.
+                        toReserve = Math.multiplyExact(request.price(), request.quantity());
+                    }
+
+                    if (toReserve > spendableCash) {
+                        throw new IllegalArgumentException("Insufficient funds: order needs " + toReserve
+                                + " öre, spendable is " + spendableCash);
+                    }
+                    if (toReserve == 0) { // only possible for a MARKET BUY
+                        throw new IllegalArgumentException("Insufficient funds: nothing spendable");
+                    }
+
+                    accountRepository.adjustReservedCash(conn, request.accountId(), toReserve);
+                    reservedCash = toReserve;
+                } else {
+                    // SELL reserves the shares being sold.
+                    Position position = positionRepository
+                            .findByAccountAndSymbol(conn, request.accountId(), request.symbol())
+                            .orElseThrow(() -> new IllegalArgumentException(
+                                    "Account " + request.accountId() + " holds no " + request.symbol()));
+
+                    if (request.quantity() > position.spendableQuantity()) {
+                        throw new IllegalArgumentException("Insufficient shares: order sells " + request.quantity()
+                                + " " + request.symbol() + ", spendable is " + position.spendableQuantity());
+                    }
+
+                    positionRepository.adjustReservedQuantity(conn, request.accountId(), request.symbol(),
+                            request.quantity());
+                    reservedShares = request.quantity();
+                }
+
+                // 3. Store the order: status NEW, remaining = quantity, sequence NULL until
+                //    the sequencer exists. A repeated clientOrderId for the same account
+                //    is rejected by the UNIQUE constraint.
+                orderRow = orderRepository.insertOrder(conn, request);
 
                 conn.commit();
             } catch (SQLException | RuntimeException e) {
@@ -145,7 +194,23 @@ public class Broker {
         }
 
         // TODO 4: match in the engine
-        // - build the engine's Order from the request plus order_id and created_at
+        // The engine's live Order, built from the stored row. The engine uses plain
+        // longs: a MARKET order has no price (the engine never reads it for MARKET),
+        // and there is no sequence until the sequencer exists, so both become 0.
+        Order order = new Order(
+                orderRow.orderId(),
+                orderRow.accountId(),
+                orderRow.clientOrderId(),
+                orderRow.symbol(),
+                orderRow.side(),
+                orderRow.orderType(),
+                orderRow.price() != null ? orderRow.price() : 0,
+                orderRow.quantity(),
+                orderRow.remaining(),
+                orderRow.sequence() != null ? orderRow.sequence() : 0,
+                orderRow.status(),
+                orderRow.createdAt());
+
         // - find the OrderBook for request.symbol() (Open: Broker holds a
         //   Map<String, OrderBook>; trade ids from separate books collide)
         // - List<Trade> trades = orderBook.processOrder(order)
@@ -159,7 +224,7 @@ public class Broker {
         // Known gap until the sequencer (roadmap step 4): a crash between TODO 4 and
         // TODO 5 leaves the in-memory book and the database out of step.
 
-        return orderId;
+        return orderRow.orderId();
     }
 
     void cancelOrder() {

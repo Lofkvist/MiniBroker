@@ -9,4 +9,9 @@ public record Position(long positionId,
         long quantity,
         long costBasis,
         long reservedQuantity) {
+
+    // Shares not tied up by open SELL orders: what can still be sold.
+    public long spendableQuantity() {
+        return quantity - reservedQuantity;
+    }
 }

@@ -7,6 +7,8 @@ import java.util.HashMap;
 import java.util.TreeMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 public class OrderBook {
 
@@ -21,10 +23,20 @@ public class OrderBook {
     // asks.
     private final Map<Long, Order> ordersById = new HashMap<>();
 
-    private long nextTradeId = 1; // the engine assigns trade ids
+    // Where trade ids come from. The engine assigns them (not the database), so
+    // replaying the same orders gives the same ids. Books of different symbols share
+    // one source through MatchingEngine, so ids never collide.
+    private final LongSupplier tradeIds;
 
-    public OrderBook(String symbol) {
+    // A book that hands out trade ids from tradeIds.
+    public OrderBook(String symbol, LongSupplier tradeIds) {
         this.symbol = symbol;
+        this.tradeIds = tradeIds;
+    }
+
+    // A stand-alone book with its own trade ids 1, 2, 3, ... (used by tests).
+    public OrderBook(String symbol) {
+        this(symbol, new AtomicLong(1)::getAndIncrement);
     }
 
     // ---- Read-only views of the book ----
@@ -163,7 +175,7 @@ public class OrderBook {
 
             Order buy = (incoming.side() == Side.BUY) ? incoming : resting;
             Order sell = (incoming.side() == Side.BUY) ? resting : incoming;
-            trades.add(new Trade(nextTradeId++, buy.orderId(), sell.orderId(),
+            trades.add(new Trade(tradeIds.getAsLong(), buy.orderId(), sell.orderId(),
                     buy.accountId(), sell.accountId(), symbol, levelPrice, qty, incoming.createdAt()));
 
             incoming.fill(qty);

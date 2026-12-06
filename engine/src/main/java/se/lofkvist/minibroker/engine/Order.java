@@ -47,6 +47,10 @@ public class Order {
         return accountId;
     }
 
+    public String symbol() {
+        return symbol;
+    }
+
     public Instant createdAt() {
         return createdAt;
     }

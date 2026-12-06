@@ -10,4 +10,8 @@ public record Account(long accountId,
         long cash,
         long reservedCash,
         Instant createdAt) {
+
+    public long spendableCash() {
+        return cash - reservedCash;
+    }
 }

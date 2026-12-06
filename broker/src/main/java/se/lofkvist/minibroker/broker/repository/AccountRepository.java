@@ -84,4 +84,21 @@ public class AccountRepository {
             }
         }
     }
+
+    // Changes the account's reserved cash by delta (öre): positive when a BUY order
+    // reserves cash, negative when a fill or cancel releases it. The CHECK
+    // constraints reject going below zero or, for CUSTOMER accounts, above cash.
+    public void adjustReservedCash(Connection conn, long accountId, long delta) throws SQLException {
+        String sql = "UPDATE accounts SET reserved_cash = reserved_cash + ? WHERE account_id = ?";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, delta);
+            ps.setLong(2, accountId);
+
+            int rows = ps.executeUpdate();
+            if (rows != 1) {
+                throw new IllegalStateException("No account with id " + accountId);
+            }
+        }
+    }
 }

@@ -26,6 +26,8 @@ import se.lofkvist.minibroker.broker.domain.AccountType;
 import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
 import se.lofkvist.minibroker.broker.repository.LedgerRepository;
+import se.lofkvist.minibroker.broker.repository.OrderRepository;
+import se.lofkvist.minibroker.broker.repository.PositionRepository;
 
 // Runs against a real, throwaway Postgres started in Docker by Testcontainers.
 @Testcontainers
@@ -49,7 +51,7 @@ class BrokerTest {
         Flyway.configure().dataSource(dataSource).load().migrate();
 
         broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
-                new InstrumentRepository());
+                new InstrumentRepository(), new PositionRepository(), new OrderRepository());
     }
 
     @Test
