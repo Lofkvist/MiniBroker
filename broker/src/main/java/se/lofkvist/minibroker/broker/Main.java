@@ -11,6 +11,7 @@ import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
 import se.lofkvist.minibroker.broker.repository.LedgerRepository;
 import se.lofkvist.minibroker.broker.repository.OrderRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
+import se.lofkvist.minibroker.engine.MatchingEngine;
 
 public class Main {
     public static void main(String[] args) {
@@ -39,6 +40,7 @@ public class Main {
                 + " migration(s) applied, schema version " + schemaVersion);
 
         Broker broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
-                new InstrumentRepository(), new PositionRepository(), new OrderRepository());
+                new InstrumentRepository(), new PositionRepository(), new OrderRepository(),
+                new MatchingEngine(1));
     }
 }

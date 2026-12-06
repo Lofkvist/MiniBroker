@@ -79,6 +79,28 @@ public class OrderRepository {
         }
     }
 
+    // Records that quantity of the order traded: lowers remaining by quantity and sets
+    // status FILLED if nothing is left, otherwise PARTIALLY_FILLED. A relative update
+    // (like cash = cash + ?), so the caller only needs the trade, not the order.
+    // In SET, "remaining" means the value before this update, so both lines see the
+    // same old value.
+    public void fill(Connection conn, long orderId, long quantity) throws SQLException {
+        String sql = "UPDATE orders SET remaining = remaining - ?, "
+                + "status = CASE WHEN remaining - ? = 0 THEN 'FILLED' ELSE 'PARTIALLY_FILLED' END "
+                + "WHERE order_id = ?";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, quantity);
+            ps.setLong(2, quantity);
+            ps.setLong(3, orderId);
+
+            int rows = ps.executeUpdate();
+            if (rows != 1) {
+                throw new IllegalStateException("No order with id " + orderId);
+            }
+        }
+    }
+
     // Reads the current row of rs into an OrderRow. Shared by every method that reads
     // orders, so the column mapping exists in one place.
     private OrderRow toOrderRow(ResultSet rs) throws SQLException {

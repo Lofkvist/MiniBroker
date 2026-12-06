@@ -33,6 +33,18 @@ public class MatchingEngine {
         return book.processOrder(order);
     }
 
+    // The best (lowest) ask price in symbol's book, or null if there are no asks.
+    public synchronized Long bestAsk(String symbol) {
+        OrderBook book = books.get(symbol);
+        return book == null ? null : book.bestAsk();
+    }
+
+    // The best (highest) bid price in symbol's book, or null if there are no bids.
+    public synchronized Long bestBid(String symbol) {
+        OrderBook book = books.get(symbol);
+        return book == null ? null : book.bestBid();
+    }
+
     // Cancels a resting order. Returns false if the symbol has no book or the order is
     // not resting in it (already filled, cancelled, or never rested).
     public synchronized boolean cancel(String symbol, long orderId) {
