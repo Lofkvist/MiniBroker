@@ -21,6 +21,12 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import se.lofkvist.minibroker.broker.domain.Account;
+import se.lofkvist.minibroker.broker.domain.AccountType;
+import se.lofkvist.minibroker.broker.repository.AccountRepository;
+import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
+import se.lofkvist.minibroker.broker.repository.LedgerRepository;
+
 // Runs against a real, throwaway Postgres started in Docker by Testcontainers.
 @Testcontainers
 class BrokerTest {
@@ -42,7 +48,8 @@ class BrokerTest {
         // Same migrations as production, so the tests run against the real schema.
         Flyway.configure().dataSource(dataSource).load().migrate();
 
-        broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository());
+        broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
+                new InstrumentRepository());
     }
 
     @Test

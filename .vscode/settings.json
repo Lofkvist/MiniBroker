@@ -9,6 +9,10 @@
     "editor.detectIndentation": false
   },
 
+  // Format code on save, but leave comments as written (the formatter would
+  // re-wrap them at 80 characters and break lines in odd places).
+  "java.format.comments.enabled": false,
+
   // Use the project's ./gradlew (and its Gradle version) when importing.
   "java.import.gradle.wrapper.enabled": true,
 

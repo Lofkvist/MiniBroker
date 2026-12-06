@@ -1,22 +1,21 @@
-package se.lofkvist.minibroker.broker;
+package se.lofkvist.minibroker.broker.repository;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Optional;
 
 // SQL for the double-entry ledger: ledger_transactions and ledger_entries.
 public class LedgerRepository {
 
-    // Inserts one ledger transaction and returns its database-generated
-    // transaction_id.
-    // type is 'DEPOSIT', 'WITHDRAWAL', 'TRADE' or 'FEE'; externalReference is the
-    // bank's
-    // payment id for DEPOSIT/WITHDRAWAL, and null otherwise.
+    // Inserts one ledger transaction and returns its database-generated transaction_id.
+    // type is 'DEPOSIT', 'WITHDRAWAL', 'SECURITIES_TRANSFER_IN', 'TRADE' or 'FEE'.
+    // externalReference is the outside party's id (bank payment or Euroclear
+    // transfer) for DEPOSIT, WITHDRAWAL and SECURITIES_TRANSFER_IN, and null otherwise.
     public long insertTransaction(Connection conn, String type, String externalReference) throws SQLException {
         String sql = "INSERT INTO ledger_transactions (type, external_reference) "
                 + "VALUES (?, ?) RETURNING transaction_id";
+
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, type);
             ps.setString(2, externalReference);
@@ -35,6 +34,7 @@ public class LedgerRepository {
             throws SQLException {
         String sql = "INSERT INTO ledger_entries (transaction_id, account_id, asset, amount) "
                 + "VALUES (?, ?, ?, ?)";
+
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, transactionId);
             ps.setLong(2, accountId);

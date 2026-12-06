@@ -1,4 +1,4 @@
-package se.lofkvist.minibroker.broker;
+package se.lofkvist.minibroker.broker.domain;
 
 import java.util.Objects;
 
@@ -8,7 +8,7 @@ import se.lofkvist.minibroker.engine.Side;
 // What a customer sends to place an order: only the values the customer decides.
 // The system adds the rest (order id, remaining, sequence, status, created time).
 // price is in öre and null for MARKET orders, which have no price limit.
-record OrderRequest(long accountId,
+public record OrderRequest(long accountId,
         String clientOrderId,
         String symbol,
         Side side,
@@ -19,7 +19,7 @@ record OrderRequest(long accountId,
     // Compact constructor: rules that follow from the request's own values alone.
     // Rules that need the database (instrument, tick/lot size, account, funds) are
     // checked in Broker.placeOrder.
-    OrderRequest {
+    public OrderRequest {
         Objects.requireNonNull(clientOrderId, "clientOrderId");
         Objects.requireNonNull(symbol, "symbol");
         Objects.requireNonNull(side, "side");
