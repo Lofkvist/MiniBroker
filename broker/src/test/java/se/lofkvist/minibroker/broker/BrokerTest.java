@@ -23,6 +23,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import se.lofkvist.minibroker.broker.domain.Account;
 import se.lofkvist.minibroker.broker.domain.AccountType;
+import se.lofkvist.minibroker.broker.domain.InstrumentStatus;
+import se.lofkvist.minibroker.broker.domain.Position;
 import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
 import se.lofkvist.minibroker.broker.repository.LedgerRepository;
@@ -40,6 +42,9 @@ class BrokerTest {
 
     static PGSimpleDataSource dataSource;
     static Broker broker;
+
+    // For unique instrument symbols.
+    static long nextSymbol = 1;
 
     @BeforeAll
     static void setUp() {
@@ -201,6 +206,148 @@ class BrokerTest {
         assertEquals(transactionsBefore, countRows("ledger_transactions"));
     }
 
+    @Test
+    void transferSecuritiesInGivesTheCustomerTheSharesAndTheirCost() throws SQLException {
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        String symbol = listInstrument();
+
+        broker.transferSecuritiesIn(customer, symbol, 100, 5_000_00, "EUROCLEAR-gives-1");
+
+        Position position = readPosition(customer, symbol);
+        assertEquals(100, position.quantity());
+        assertEquals(5_000_00, position.costBasis());
+        assertEquals(0, position.reservedQuantity());
+        assertEquals(0, readAccount(customer).cash()); // shares, not money
+    }
+
+    @Test
+    void transferSecuritiesInWritesBalancedLedgerTransaction() throws SQLException {
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        long external = externalAccountId();
+        String symbol = listInstrument();
+
+        long transactionId = broker.transferSecuritiesIn(customer, symbol, 100, 5_000_00, "EUROCLEAR-ledger-1");
+
+        assertEquals("SECURITIES_TRANSFER_IN", readTransactionColumn(transactionId, "type"));
+        assertEquals("EUROCLEAR-ledger-1", readTransactionColumn(transactionId, "external_reference"));
+        // In the symbol, not SEK: the shares move, no money does.
+        List<Entry> entries = readEntries(transactionId);
+        assertEquals(List.of(
+                new Entry(external, symbol, -100),
+                new Entry(customer, symbol, 100)), entries);
+        assertEquals(0, entries.stream().mapToLong(Entry::amount).sum());
+    }
+
+    @Test
+    void transfersAccumulateQuantityAndCostBasis() throws SQLException {
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        String symbol = listInstrument();
+
+        broker.transferSecuritiesIn(customer, symbol, 100, 5_000_00, "EUROCLEAR-accumulate-1");
+        broker.transferSecuritiesIn(customer, symbol, 50, 3_000_00, "EUROCLEAR-accumulate-2");
+
+        Position position = readPosition(customer, symbol);
+        assertEquals(150, position.quantity());
+        assertEquals(8_000_00, position.costBasis());
+    }
+
+    @Test
+    void transferSecuritiesInAcceptsZeroCost() throws SQLException {
+        // E.g. shares received as a gift: owned, but nothing was paid for them.
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        String symbol = listInstrument();
+
+        broker.transferSecuritiesIn(customer, symbol, 10, 0, "EUROCLEAR-zerocost-1");
+
+        assertEquals(10, readPosition(customer, symbol).quantity());
+        assertEquals(0, readPosition(customer, symbol).costBasis());
+    }
+
+    @Test
+    void transferSecuritiesInAcceptsHaltedInstrument() throws SQLException {
+        // A transfer is not trading, so a trading halt does not stop it.
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        String symbol = listInstrument();
+        try (Connection conn = dataSource.getConnection()) {
+            new InstrumentRepository().updateStatus(conn, symbol, InstrumentStatus.HALTED);
+        }
+
+        broker.transferSecuritiesIn(customer, symbol, 10, 1_000_00, "EUROCLEAR-halted-1");
+
+        assertEquals(10, readPosition(customer, symbol).quantity());
+    }
+
+    @Test
+    void transferSecuritiesInRejectsDuplicateReferenceAndChangesNothing() throws SQLException {
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        String symbol = listInstrument();
+        broker.transferSecuritiesIn(customer, symbol, 100, 5_000_00, "EUROCLEAR-duplicate-1");
+
+        long transactionsBefore = countRows("ledger_transactions");
+        long entriesBefore = countRows("ledger_entries");
+
+        // The same Euroclear transfer again: rejected by the UNIQUE constraint, then
+        // rolled back.
+        assertThrows(SQLException.class,
+                () -> broker.transferSecuritiesIn(customer, symbol, 100, 5_000_00, "EUROCLEAR-duplicate-1"));
+
+        assertEquals(100, readPosition(customer, symbol).quantity());
+        assertEquals(5_000_00, readPosition(customer, symbol).costBasis());
+        assertEquals(transactionsBefore, countRows("ledger_transactions"));
+        assertEquals(entriesBefore, countRows("ledger_entries"));
+    }
+
+    @Test
+    void transferSecuritiesInRejectsBadQuantityAndCost() throws SQLException {
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        String symbol = listInstrument();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesIn(customer, symbol, 0, 100_00, "EUROCLEAR-bad-1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesIn(customer, symbol, -10, 100_00, "EUROCLEAR-bad-2"));
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesIn(customer, symbol, 10, -1, "EUROCLEAR-bad-3"));
+        assertEquals(0, countPositions(customer));
+    }
+
+    @Test
+    void transferSecuritiesInRejectsUnknownInstrument() throws SQLException {
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        long transactionsBefore = countRows("ledger_transactions");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesIn(customer, "NO-SUCH", 10, 100_00, "EUROCLEAR-unknown-1"));
+
+        assertEquals(transactionsBefore, countRows("ledger_transactions"));
+        assertEquals(0, countPositions(customer));
+    }
+
+    @Test
+    void transferSecuritiesInRejectsUnknownAccount() throws SQLException {
+        String symbol = listInstrument();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesIn(Long.MAX_VALUE, symbol, 10, 100_00, "EUROCLEAR-unknown-2"));
+    }
+
+    @Test
+    void transferSecuritiesInRejectsNonCustomerAccounts() throws SQLException {
+        long brokerAccount = broker.createAccount(AccountType.BROKER, "MiniBroker fees");
+        long external = externalAccountId();
+        String symbol = listInstrument();
+        long transactionsBefore = countRows("ledger_transactions");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesIn(brokerAccount, symbol, 10, 100_00, "EUROCLEAR-noncustomer-1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesIn(external, symbol, 10, 100_00, "EUROCLEAR-noncustomer-2"));
+
+        assertEquals(transactionsBefore, countRows("ledger_transactions"));
+        assertEquals(0, countPositions(brokerAccount));
+        assertEquals(0, countPositions(external));
+    }
+
     // Test-only helpers: read straight from the database so the tests check what was
     // actually stored.
     private static Account readAccount(long id) throws SQLException {
@@ -272,6 +419,32 @@ class BrokerTest {
                     entries.add(new Entry(rs.getLong("account_id"), rs.getString("asset"), rs.getLong("amount")));
                 }
                 return entries;
+            }
+        }
+    }
+
+    // A new ACTIVE instrument with a fresh symbol, so tests never share one.
+    private static String listInstrument() throws SQLException {
+        String symbol = "TEST-" + nextSymbol++;
+        try (Connection conn = dataSource.getConnection()) {
+            new InstrumentRepository().insertInstrument(conn, symbol, "Test instrument", 1, 1);
+        }
+        return symbol;
+    }
+
+    private static Position readPosition(long accountId, String symbol) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            return new PositionRepository().findByAccountAndSymbol(conn, accountId, symbol).orElseThrow();
+        }
+    }
+
+    private static long countPositions(long accountId) throws SQLException {
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement ps = conn.prepareStatement("SELECT count(*) FROM positions WHERE account_id = ?")) {
+            ps.setLong(1, accountId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getLong(1);
             }
         }
     }

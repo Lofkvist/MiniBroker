@@ -84,15 +84,34 @@ public class OrderRepository {
     // (like cash = cash + ?), so the caller only needs the trade, not the order.
     // In SET, "remaining" means the value before this update, so both lines see the
     // same old value.
+    // A CANCELLED order stays CANCELLED: a trade the engine made just before a cancel
+    // can be booked after the cancel was stored.
     public void fill(Connection conn, long orderId, long quantity) throws SQLException {
         String sql = "UPDATE orders SET remaining = remaining - ?, "
-                + "status = CASE WHEN remaining - ? = 0 THEN 'FILLED' ELSE 'PARTIALLY_FILLED' END "
+                + "status = CASE WHEN status = 'CANCELLED' THEN 'CANCELLED' "
+                + "WHEN remaining - ? = 0 THEN 'FILLED' ELSE 'PARTIALLY_FILLED' END "
                 + "WHERE order_id = ?";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, quantity);
             ps.setLong(2, quantity);
             ps.setLong(3, orderId);
+
+            int rows = ps.executeUpdate();
+            if (rows != 1) {
+                throw new IllegalStateException("No order with id " + orderId);
+            }
+        }
+    }
+
+    // Sets only the status, leaving remaining to fill(). Used to store a cancel while
+    // trades on the order may still be on their way to the database.
+    public void updateStatus(Connection conn, long orderId, OrderStatus status) throws SQLException {
+        String sql = "UPDATE orders SET status = ? WHERE order_id = ?";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, status.name());
+            ps.setLong(2, orderId);
 
             int rows = ps.executeUpdate();
             if (rows != 1) {

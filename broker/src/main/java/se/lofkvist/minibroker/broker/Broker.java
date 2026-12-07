@@ -106,6 +106,68 @@ public class Broker {
         }
     }
 
+    // Books shares that have arrived from outside (another broker, via Euroclear):
+    // moves quantity shares of symbol from the EXTERNAL account to the customer's
+    // account, at a total cost basis of cost öre. externalReference is the transfer's
+    // id, so the same transfer can only be booked once. Returns the ledger
+    // transaction id.
+    long transferSecuritiesIn(long accountId, String symbol, long quantity, long cost, String externalReference)
+            throws SQLException {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Quantity less than or equal to zero.");
+        }
+        if (cost < 0) {
+            throw new IllegalArgumentException("Cost less than zero.");
+        }
+
+        try (Connection conn = dataSource.getConnection()) {
+            // Turn off auto-commit: everything below is one database transaction.
+            conn.setAutoCommit(false);
+            try {
+                // 1. Check against the database.
+                // - the account exists and is a CUSTOMER account
+                Account account = accountRepository.findById(conn, accountId)
+                        .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
+                if (account.accountType() != AccountType.CUSTOMER) {
+                    throw new IllegalArgumentException(
+                            "Securities can only be transferred into CUSTOMER accounts, not "
+                                    + account.accountType());
+                }
+                // - the instrument exists. Any status is fine: a transfer is not
+                //   trading, so HALTED shares can still be moved in. No lot size check
+                //   either: that is a trading rule, and odd quantities can be owned.
+                instrumentRepository.findById(conn, symbol)
+                        .orElseThrow(() -> new IllegalArgumentException("No instrument with symbol " + symbol));
+
+                // 2. The ledger: one SECURITIES_TRANSFER_IN transaction, EXTERNAL
+                //    -quantity, customer +quantity, in the symbol (not SEK).
+                //    externalReference is the Euroclear transfer id; its UNIQUE
+                //    constraint means the same transfer can only be booked once.
+                long transactionId = ledgerRepository.insertTransaction(conn, "SECURITIES_TRANSFER_IN",
+                        externalReference);
+                long externalAccountId = accountRepository.findExternalAccountId(conn);
+                ledgerRepository.insertEntry(conn, transactionId, externalAccountId, symbol, -quantity);
+                ledgerRepository.insertEntry(conn, transactionId, accountId, symbol, quantity);
+
+                // 3. The position, matching the ledger. cost is what the customer
+                //    originally paid (from the transferring broker): it becomes part of
+                //    the cost basis, needed for tax when the shares are sold.
+                //    EXTERNAL gets no positions row: its share balance is only in the
+                //    ledger.
+                positionRepository.addShares(conn, accountId, symbol, quantity, cost);
+
+                // 4. Commit and return the ledger transaction id.
+                conn.commit();
+                return transactionId;
+            } catch (SQLException | RuntimeException e) {
+                // Any failure above: undo every statement of this transaction, then
+                // pass the error on to the caller.
+                conn.rollback();
+                throw e;
+            }
+        }
+    }
+
     // Places an order: validates it, reserves the cash or shares it needs, stores it,
     // then matches it in the order book and books the resulting trades.
     // The request's own values were already checked by OrderRequest's compact
@@ -228,6 +290,12 @@ public class Broker {
         // returns the trades it produced, which step 5 books.
         List<Trade> trades = matchingEngine.processOrder(order);
 
+        // Its state right after matching, copied before anything else can change it:
+        // if it now rests in the book, another thread's order or a cancelOrder can
+        // change the live Order while step 5 runs.
+        OrderStatus statusAfterMatching = order.status();
+        long remainingAfterMatching = order.remaining();
+
         // 5. Write the engine's result back to the database. Steps 1-3 are already
         //    committed, so this is new work in its own transactions, on one new
         //    connection.
@@ -257,9 +325,9 @@ public class Broker {
             //     not fillable, self-trade prevention). Everything else is released.
             //     For a BUY this also returns what a lower trade price saved.
             try {
-                boolean cancelled = order.status() == OrderStatus.CANCELLED;
-                boolean resting = !cancelled && order.orderType() == OrderType.LIMIT && order.remaining() > 0;
-                long filled = order.quantity() - order.remaining();
+                boolean cancelled = statusAfterMatching == OrderStatus.CANCELLED;
+                boolean resting = !cancelled && order.orderType() == OrderType.LIMIT && remainingAfterMatching > 0;
+                long filled = order.quantity() - remainingAfterMatching;
 
                 if (order.side() == Side.BUY) {
                     long spent = 0;
@@ -267,14 +335,14 @@ public class Broker {
                         spent = Math.addExact(spent, Math.multiplyExact(trade.price(), trade.quantity()));
                     }
                     long stillReserved = reservedCash - spent;
-                    long keep = resting ? Math.multiplyExact(order.price(), order.remaining()) : 0;
+                    long keep = resting ? Math.multiplyExact(order.price(), remainingAfterMatching) : 0;
                     long release = stillReserved - keep;
                     if (release > 0) {
                         accountRepository.adjustReservedCash(conn, order.accountId(), -release);
                     }
                 } else {
                     long stillReserved = reservedShares - filled;
-                    long keep = resting ? order.remaining() : 0;
+                    long keep = resting ? remainingAfterMatching : 0;
                     long release = stillReserved - keep;
                     if (release > 0) {
                         positionRepository.adjustReservedQuantity(conn, order.accountId(), order.symbol(), -release);
@@ -284,7 +352,7 @@ public class Broker {
                 // fill() in onTrade stored FILLED or PARTIALLY_FILLED; a cancelled
                 // order's final status comes from the engine.
                 if (cancelled) {
-                    orderRepository.updateRemainingAndStatus(conn, order.orderId(), order.remaining(),
+                    orderRepository.updateRemainingAndStatus(conn, order.orderId(), remainingAfterMatching,
                             OrderStatus.CANCELLED);
                 }
 
@@ -396,7 +464,58 @@ public class Broker {
         orderRepository.fill(conn, trade.sellOrderId(), quantity);
     }
 
-    void cancelOrder() {
+    void cancelOrder(long accountId, long orderId) throws SQLException {
+        // 1. Validity checks
+        OrderRow orderRow;
+        try (Connection conn = dataSource.getConnection()) {
+            orderRow = orderRepository.findById(conn, orderId)
+                    .orElseThrow(() -> new IllegalArgumentException("No order " + orderId));
+        }
+        // Another account's order gets the same message as a missing one, so nobody
+        // can find out which order ids exist.
+        if (orderRow.accountId() != accountId) {
+            throw new IllegalArgumentException("No order " + orderId);
+        }
+        if (orderRow.status() != OrderStatus.NEW && orderRow.status() != OrderStatus.PARTIALLY_FILLED) {
+            throw new IllegalArgumentException("Only NEW or PARTIALLY_FILLED orders can be cancelled, order "
+                    + orderId + " is " + orderRow.status());
+        }
+
+        // 2. Cancel in the engine first: the engine decides, the database records it.
+        // It returns what was left of the order in the engine. That is the number to
+        // release: the database's remaining can still be higher, if trades the engine
+        // made just before the cancel are not booked yet. Those trades release their
+        // own part of the reservation in onTrade.
+        // Empty: the order is not resting in the book (e.g. filled since step 1).
+        long cancelledQuantity = matchingEngine.cancel(orderRow.symbol(), orderRow.orderId())
+                .orElseThrow(() -> new IllegalArgumentException("Order " + orderId + " is no longer in the book"));
+
+        // 3. Record it in the database, in one transaction: release the reservation
+        //    for the cancelled quantity, and store CANCELLED. remaining is left alone:
+        //    fill() brings it down as the outstanding trades are booked, and keeps
+        //    the status CANCELLED.
+        // Known gap until the sequencer: a crash between step 2 and step 3 leaves the
+        // order cancelled in the engine but reserved and open in the database.
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                if (orderRow.side() == Side.BUY) {
+                    // A resting BUY always has a price (MARKET orders became IOC and
+                    // never rest).
+                    accountRepository.adjustReservedCash(conn, accountId,
+                            -Math.multiplyExact(orderRow.price(), cancelledQuantity));
+                } else {
+                    positionRepository.adjustReservedQuantity(conn, accountId, orderRow.symbol(), -cancelledQuantity);
+                }
+
+                orderRepository.updateStatus(conn, orderId, OrderStatus.CANCELLED);
+
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
     }
 
 }

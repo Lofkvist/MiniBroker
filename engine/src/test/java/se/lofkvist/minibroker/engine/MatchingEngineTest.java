@@ -77,7 +77,7 @@ class MatchingEngineTest {
         Order resting = limit(1, "VOLV-B", Side.SELL, 100, 1);
         engine.processOrder(resting);
 
-        assertTrue(engine.cancel("VOLV-B", resting.orderId()));
+        assertTrue(engine.cancel("VOLV-B", resting.orderId()).isPresent());
         assertEquals(OrderStatus.CANCELLED, resting.status());
 
         // Nothing left to trade with.
@@ -85,8 +85,17 @@ class MatchingEngineTest {
     }
 
     @Test
+    void cancelReturnsWhatWasLeftOfAPartlyFilledOrder() {
+        Order resting = limit(1, "VOLV-B", Side.SELL, 100, 10);
+        engine.processOrder(resting);
+        engine.processOrder(limit(2, "VOLV-B", Side.BUY, 100, 4));
+
+        assertEquals(6, engine.cancel("VOLV-B", resting.orderId()).getAsLong());
+    }
+
+    @Test
     void cancelReturnsFalseForSymbolWithoutBook() {
-        assertFalse(engine.cancel("NO-SUCH", 1));
+        assertFalse(engine.cancel("NO-SUCH", 1).isPresent());
     }
 
     @Test
@@ -95,7 +104,7 @@ class MatchingEngineTest {
         engine.processOrder(resting);
         engine.processOrder(limit(1, "ERIC-B", Side.SELL, 100, 1)); // ERIC-B gets a book
 
-        assertFalse(engine.cancel("ERIC-B", resting.orderId()));
+        assertFalse(engine.cancel("ERIC-B", resting.orderId()).isPresent());
         assertEquals(OrderStatus.NEW, resting.status());
     }
 }

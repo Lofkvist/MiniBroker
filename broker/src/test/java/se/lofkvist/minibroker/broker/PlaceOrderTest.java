@@ -36,7 +36,8 @@ import se.lofkvist.minibroker.engine.OrderStatus;
 import se.lofkvist.minibroker.engine.OrderType;
 import se.lofkvist.minibroker.engine.Side;
 
-// Tests for Broker.placeOrder: validation, reservations, matching and booking trades.
+// Tests for Broker.placeOrder and Broker.cancelOrder: validation, reservations,
+// matching, booking trades and cancelling.
 //
 // All tests share one database and one MatchingEngine, so nothing is reset between
 // them. Each test therefore uses its own accounts and its own instrument (a fresh
@@ -537,6 +538,157 @@ class PlaceOrderTest {
         assertEquals(10, position(trader, symbol).reservedQuantity());
     }
 
+    // ---- Cancelling orders ------------------------------------------------------
+
+    @Test
+    void cancellingARestingBuyReleasesItsCash() throws SQLException {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+        long buyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+
+        broker.cancelOrder(buyer, buyId);
+
+        OrderRow buy = order(buyId);
+        assertEquals(OrderStatus.CANCELLED, buy.status());
+        assertEquals(10, buy.remaining());
+        Account account = account(buyer);
+        assertEquals(100_000, account.cash());
+        assertEquals(0, account.reservedCash());
+    }
+
+    @Test
+    void cancellingARestingSellReleasesItsShares() throws SQLException {
+        String symbol = instrument();
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        long sellId = broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 30));
+
+        broker.cancelOrder(seller, sellId);
+
+        assertEquals(OrderStatus.CANCELLED, order(sellId).status());
+        Position position = position(seller, symbol);
+        assertEquals(100, position.quantity());
+        assertEquals(0, position.reservedQuantity());
+    }
+
+    @Test
+    void cancellingAPartlyFilledOrderReleasesOnlyWhatIsLeft() throws SQLException {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        long sellId = broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 10));
+        broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 4));
+
+        broker.cancelOrder(seller, sellId);
+
+        OrderRow sell = order(sellId);
+        assertEquals(OrderStatus.CANCELLED, sell.status());
+        assertEquals(6, sell.remaining());
+        Position position = position(seller, symbol);
+        assertEquals(96, position.quantity()); // the 4 sold stay sold
+        assertEquals(0, position.reservedQuantity());
+        assertEquals(400, account(seller).cash());
+    }
+
+    @Test
+    void aCancelledOrderNoLongerTrades() throws SQLException {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        long sellId = broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 10));
+        broker.cancelOrder(seller, sellId);
+
+        long buyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+
+        // The cancelled sell is gone from the book, so the buy rests instead.
+        assertEquals(0, trades(symbol).size());
+        assertEquals(OrderStatus.NEW, order(buyId).status());
+    }
+
+    @Test
+    void cancellingAnotherAccountsOrderIsRejectedAndChangesNothing() throws SQLException {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+        long stranger = customer(100_000);
+        long buyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> broker.cancelOrder(stranger, buyId));
+
+        // Same message as for an order that does not exist.
+        assertEquals("No order " + buyId, e.getMessage());
+        assertEquals(OrderStatus.NEW, order(buyId).status());
+        assertEquals(1_000, account(buyer).reservedCash());
+
+        // Still in the book: a matching sell trades with it.
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 10));
+        assertEquals(1, trades(symbol).size());
+    }
+
+    @Test
+    void cancellingAnUnknownOrderIsRejected() throws SQLException {
+        long account = customer(0);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> broker.cancelOrder(account, 999_999));
+
+        assertEquals("No order 999999", e.getMessage());
+    }
+
+    @Test
+    void cancellingAFilledOrderIsRejected() throws SQLException {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        long sellId = broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 10));
+        broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+
+        assertThrows(IllegalArgumentException.class, () -> broker.cancelOrder(seller, sellId));
+
+        assertEquals(OrderStatus.FILLED, order(sellId).status());
+        assertEquals(1_000, account(seller).cash());
+    }
+
+    @Test
+    void cancellingTwiceIsRejectedAndReleasesOnlyOnce() throws SQLException {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+        long otherBuyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 5)); // keeps 500 reserved
+        long buyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+        broker.cancelOrder(buyer, buyId);
+
+        assertThrows(IllegalArgumentException.class, () -> broker.cancelOrder(buyer, buyId));
+
+        // Only the other order's reservation is left.
+        assertEquals(500, account(buyer).reservedCash());
+        assertEquals(OrderStatus.NEW, order(otherBuyId).status());
+    }
+
+    @Test
+    void fillOfACancelledOrderKeepsItCancelled() throws SQLException {
+        // The race cancelOrder is built for: the engine trades part of an order, the
+        // order is cancelled, and only then is the trade booked. Here the late
+        // booking is played by calling fill() directly after the cancel.
+        String symbol = instrument();
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        long sellId = broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 10));
+        broker.cancelOrder(seller, sellId);
+
+        try (Connection conn = dataSource.getConnection()) {
+            new OrderRepository().fill(conn, sellId, 4);
+        }
+
+        OrderRow sell = order(sellId);
+        assertEquals(OrderStatus.CANCELLED, sell.status());
+        assertEquals(6, sell.remaining());
+    }
+
     // ---- Helpers ----------------------------------------------------------------
 
     // A new instrument with a fresh symbol, so each test gets an empty order book.
@@ -561,12 +713,10 @@ class PlaceOrderTest {
         return id;
     }
 
-    // Puts shares straight into a position, without a ledger transaction. Until
-    // transferSecuritiesIn exists, this is the only way to get shares to sell.
+    // Gives the account shares to sell, the way they really arrive: a securities
+    // transfer in, with a ledger transaction and a fresh Euroclear reference.
     private static void giveShares(long accountId, String symbol, long quantity, long cost) throws SQLException {
-        try (Connection conn = dataSource.getConnection()) {
-            new PositionRepository().addShares(conn, accountId, symbol, quantity, cost);
-        }
+        broker.transferSecuritiesIn(accountId, symbol, quantity, cost, "test-transfer-" + nextId++);
     }
 
     private static OrderRequest order(long accountId, String symbol, Side side, OrderType type, Long price,

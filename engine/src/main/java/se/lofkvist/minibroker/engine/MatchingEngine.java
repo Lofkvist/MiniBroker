@@ -3,6 +3,7 @@ package se.lofkvist.minibroker.engine;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicLong;
 
 // The matching engine: one order book per symbol, all sharing one trade id counter,
@@ -45,10 +46,12 @@ public class MatchingEngine {
         return book == null ? null : book.bestBid();
     }
 
-    // Cancels a resting order. Returns false if the symbol has no book or the order is
-    // not resting in it (already filled, cancelled, or never rested).
-    public synchronized boolean cancel(String symbol, long orderId) {
+    // Cancels a resting order and returns the quantity it still had left: the engine's
+    // own number, which can be lower than the database's while trades are still being
+    // booked. Empty if the symbol has no book or the order is not resting in it
+    // (already filled, cancelled, or never rested).
+    public synchronized OptionalLong cancel(String symbol, long orderId) {
         OrderBook book = books.get(symbol);
-        return book != null && book.cancel(orderId);
+        return book == null ? OptionalLong.empty() : book.cancel(orderId);
     }
 }

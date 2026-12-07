@@ -306,7 +306,7 @@ class OrderBookTest {
         Order bid = limit(1, Side.BUY, 25_000, 100);
         book.processOrder(bid);
 
-        assertTrue(book.cancel(bid.orderId()));
+        assertTrue(book.cancel(bid.orderId()).isPresent());
 
         assertEquals(OrderStatus.CANCELLED, bid.status());
         assertEquals(0, book.quantityAt(Side.BUY, 25_000));
@@ -322,7 +322,7 @@ class OrderBookTest {
         book.processOrder(first);
         book.processOrder(second);
 
-        assertTrue(book.cancel(first.orderId()));
+        assertTrue(book.cancel(first.orderId()).isPresent());
 
         assertEquals(40, book.quantityAt(Side.BUY, 25_000));
         assertEquals(25_000L, book.bestBid());
@@ -339,7 +339,7 @@ class OrderBookTest {
         book.processOrder(bid);
         book.processOrder(limit(2, Side.SELL, 25_000, 40));
 
-        assertTrue(book.cancel(bid.orderId()));
+        assertTrue(book.cancel(bid.orderId()).isPresent());
 
         assertEquals(60, bid.remaining()); // the unfilled part, for the broker to release
         assertEquals(OrderStatus.CANCELLED, bid.status());
@@ -348,7 +348,7 @@ class OrderBookTest {
 
     @Test
     void cancelUnknownOrderReturnsFalse() {
-        assertFalse(book.cancel(999));
+        assertFalse(book.cancel(999).isPresent());
     }
 
     @Test
@@ -356,8 +356,8 @@ class OrderBookTest {
         Order bid = limit(1, Side.BUY, 25_000, 100);
         book.processOrder(bid);
 
-        assertTrue(book.cancel(bid.orderId()));
-        assertFalse(book.cancel(bid.orderId()));
+        assertTrue(book.cancel(bid.orderId()).isPresent());
+        assertFalse(book.cancel(bid.orderId()).isPresent());
     }
 
     @Test
@@ -366,7 +366,7 @@ class OrderBookTest {
         book.processOrder(ask);
         book.processOrder(limit(2, Side.BUY, 25_000, 50));
 
-        assertFalse(book.cancel(ask.orderId()));
+        assertFalse(book.cancel(ask.orderId()).isPresent());
         assertEquals(OrderStatus.FILLED, ask.status());
     }
 

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.TreeMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -196,14 +197,15 @@ public class OrderBook {
         return trades;
     }
 
-    // Cancels a resting order. Returns false if it isn't in the book
-    // (already filled, already cancelled, or unknown).
-    public boolean cancel(long orderId) {
+    // Cancels a resting order and returns the quantity it still had left, i.e. what
+    // was cancelled. Empty if it isn't in the book (already filled, already
+    // cancelled, or unknown).
+    public OptionalLong cancel(long orderId) {
         Order ord = ordersById.get(orderId);
 
         if (ord == null) {
             // Order not in index map
-            return false;
+            return OptionalLong.empty();
         }
 
         long price = ord.price();
@@ -221,6 +223,6 @@ public class OrderBook {
         ordersById.remove(orderId);
         ord.cancel();
 
-        return true;
+        return OptionalLong.of(ord.remaining());
     }
 }
