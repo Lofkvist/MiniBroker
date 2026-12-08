@@ -74,6 +74,10 @@ public class Order {
         return remaining;
     }
 
+    public String clientOrderId() {
+        return clientOrderId;
+    }
+
     public void cancel() {
         this.status = OrderStatus.CANCELLED;
     }
