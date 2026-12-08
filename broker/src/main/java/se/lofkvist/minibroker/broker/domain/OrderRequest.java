@@ -5,9 +5,7 @@ import java.util.Objects;
 import se.lofkvist.minibroker.engine.OrderType;
 import se.lofkvist.minibroker.engine.Side;
 
-// What a customer sends to place an order: only the values the customer decides.
-// The system adds the rest (order id, remaining, sequence, status, created time).
-// price is in öre and null for MARKET orders, which have no price limit.
+// A customer's order as submitted. price is in öre and null for MARKET orders.
 public record OrderRequest(long accountId,
         String clientOrderId,
         String symbol,
@@ -16,9 +14,7 @@ public record OrderRequest(long accountId,
         Long price,
         long quantity) {
 
-    // Compact constructor: rules that follow from the request's own values alone.
-    // Rules that need the database (instrument, tick/lot size, account, funds) are
-    // checked in Broker.placeOrder.
+    // Checks that need the database are done in Broker.placeOrder.
     public OrderRequest {
         Objects.requireNonNull(clientOrderId, "clientOrderId");
         Objects.requireNonNull(symbol, "symbol");

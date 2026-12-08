@@ -2,8 +2,7 @@ package se.lofkvist.minibroker.broker.domain;
 
 import java.time.Instant;
 
-// Matches the "accounts" table. A snapshot of one row as read from the database;
-// balances change only through SQL, never by changing this object.
+// Snapshot of an "accounts" row.
 public record Account(long accountId,
         AccountType accountType,
         String label,

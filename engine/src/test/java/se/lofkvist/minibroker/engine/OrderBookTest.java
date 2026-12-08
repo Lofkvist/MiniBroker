@@ -12,8 +12,6 @@ import org.junit.jupiter.api.Test;
 
 class OrderBookTest {
 
-    // JUnit creates a fresh OrderBookTest object for every test, so each test starts
-    // with its own empty book and order ids starting at 1.
     private final OrderBook book = new OrderBook("VOLV-B");
     private long nextId = 1;
 
@@ -452,11 +450,10 @@ class OrderBookTest {
         assertEquals(50, ownAsk.remaining());
     }
 
-    // ---- Your first test --------------------------------------------------------
+    // ---- Resting orders ---------------------------------------------------------
 
     @Test
     void limitBuysWithNoAsksMakeNoTrades() {
-        // 1. Set up: create a book and put orders in it
         OrderBook book = new OrderBook("VOLV-B");
         Order ord1 = new Order(0,
                 0,
@@ -483,19 +480,15 @@ class OrderBookTest {
                 OrderStatus.NEW,
                 Instant.now());
 
-        // 2. Act: send both to the book. There are no sellers, so nothing can match.
         List<Trade> trades1 = book.processOrder(ord1);
         List<Trade> trades2 = book.processOrder(ord2);
 
-        // 3. Check: no trades...
         assertTrue(trades1.isEmpty());
         assertTrue(trades2.isEmpty());
 
-        // ...nothing was filled...
         assertEquals(100, ord1.remaining());
         assertEquals(100, ord2.remaining());
 
-        // ...and nothing was cancelled: both are still NEW, resting in the book
         assertEquals(OrderStatus.NEW, ord1.status());
         assertEquals(OrderStatus.NEW, ord2.status());
     }

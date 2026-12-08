@@ -1,6 +1,5 @@
-// The matching engine: pure Java. No runtime dependencies at all (no database, no frameworks).
 plugins {
-    `java-library` // a module that other modules can depend on
+    `java-library`
 }
 
 java {
@@ -14,12 +13,11 @@ repositories {
 }
 
 dependencies {
-    // Test-only dependencies: used by src/test/java, never shipped with the engine itself.
-    testImplementation(platform("org.junit:junit-bom:6.1.3")) // keeps all JUnit parts on the same version
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.test {
-    useJUnitPlatform() // tell Gradle to run tests with JUnit 5+
+    useJUnitPlatform()
 }

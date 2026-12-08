@@ -9,11 +9,9 @@ import java.util.Optional;
 import se.lofkvist.minibroker.broker.domain.Instrument;
 import se.lofkvist.minibroker.broker.domain.InstrumentStatus;
 
-// SQL for the instruments table.
 public class InstrumentRepository {
 
-    // Lists a new instrument; it starts out ACTIVE. symbol is the primary key, so
-    // nothing needs to be returned.
+    // New instruments start out ACTIVE.
     public void insertInstrument(Connection conn, String symbol, String name, long tickSize, long lotSize)
             throws SQLException {
         String sql = "INSERT INTO instruments (symbol, name, tick_size, lot_size, status) "
@@ -29,8 +27,6 @@ public class InstrumentRepository {
         }
     }
 
-    // Returns the instrument, or empty if no instrument has this symbol. The symbol is
-    // the instrument's id (the table's primary key).
     public Optional<Instrument> findById(Connection conn, String symbol) throws SQLException {
         String sql = "SELECT symbol, name, tick_size, lot_size, status "
                 + "FROM instruments WHERE symbol = ?";
@@ -54,7 +50,6 @@ public class InstrumentRepository {
         }
     }
 
-    // Sets the instrument's status, e.g. HALTED to suspend trading.
     public void updateStatus(Connection conn, String symbol, InstrumentStatus status) throws SQLException {
         String sql = "UPDATE instruments SET status = ? WHERE symbol = ?";
 

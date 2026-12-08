@@ -34,7 +34,6 @@ public class Order {
         this.createdAt = createdAt;
     }
 
-    // Getters
     public long orderId() {
         return orderId;
     }
@@ -75,12 +74,10 @@ public class Order {
         return remaining;
     }
 
-    // Setters
     public void cancel() {
         this.status = OrderStatus.CANCELLED;
     }
 
-    // Reduce what's left after a trade of qty shares.
     public void fill(long qty) {
         this.remaining -= qty;
         if (this.remaining == 0) {

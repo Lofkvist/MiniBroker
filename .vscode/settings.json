@@ -1,21 +1,15 @@
 {
-  // Format .java files with the Red Hat Java extension when saving.
   "[java]": {
     "editor.defaultFormatter": "redhat.java",
     "editor.formatOnSave": true,
-    // Indent with 4 spaces; don't guess the indentation from each file's existing contents.
     "editor.tabSize": 4,
     "editor.insertSpaces": true,
     "editor.detectIndentation": false
   },
 
-  // Format code on save, but leave comments as written (the formatter would
-  // re-wrap them at 80 characters and break lines in odd places).
+  // Keep comments as written; the formatter would re-wrap them at 80 columns.
   "java.format.comments.enabled": false,
 
-  // Use the project's ./gradlew (and its Gradle version) when importing.
   "java.import.gradle.wrapper.enabled": true,
-
-  // Re-configure automatically when build files change.
   "java.configuration.updateBuildConfiguration": "automatic"
 }

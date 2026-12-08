@@ -35,8 +35,7 @@ import se.lofkvist.minibroker.engine.MatchingEngine;
 // Runs against a real, throwaway Postgres started in Docker by Testcontainers.
 @Testcontainers
 class BrokerTest {
-    // static: one container for all tests in this class, started before the first test
-    // and removed after the last.
+    // Shared by all tests in the class.
     @Container
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
 

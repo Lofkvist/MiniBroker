@@ -10,10 +10,9 @@ import java.util.Optional;
 import se.lofkvist.minibroker.broker.domain.Account;
 import se.lofkvist.minibroker.broker.domain.AccountType;
 
-// SQL for the accounts table.
 public class AccountRepository {
 
-    // Inserts a new account with zero cash and returns its database-generated id.
+    // Returns the generated account_id.
     public long insertAccount(Connection conn, AccountType type, String label) throws SQLException {
         String sql = "INSERT INTO accounts (account_type, label, cash, reserved_cash) "
                 + "VALUES (?, ?, 0, 0) RETURNING account_id";
@@ -29,7 +28,6 @@ public class AccountRepository {
         }
     }
 
-    // Returns the account, or empty if there is no account with this id.
     public Optional<Account> findById(Connection conn, long accountId) throws SQLException {
         String sql = "SELECT account_id, account_type, label, cash, reserved_cash, created_at "
                 + "FROM accounts WHERE account_id = ?";
@@ -55,7 +53,7 @@ public class AccountRepository {
         }
     }
 
-    // Returns the id of the one EXTERNAL account (seeded by migration V3).
+    // The EXTERNAL account is seeded by migration V3.
     public long findExternalAccountId(Connection conn) throws SQLException {
         String sql = "SELECT account_id FROM accounts WHERE account_type = 'EXTERNAL'";
 
@@ -69,8 +67,7 @@ public class AccountRepository {
         }
     }
 
-    // Changes the account's cash by delta (öre): positive adds, negative removes.
-    // The CHECK constraints reject a CUSTOMER account going below zero.
+    // delta is in öre. CHECK constraints reject a CUSTOMER account going below zero.
     public void adjustCash(Connection conn, long accountId, long delta) throws SQLException {
         String sql = "UPDATE accounts SET cash = cash + ? WHERE account_id = ?";
 
@@ -85,9 +82,8 @@ public class AccountRepository {
         }
     }
 
-    // Changes the account's reserved cash by delta (öre): positive when a BUY order
-    // reserves cash, negative when a fill or cancel releases it. The CHECK
-    // constraints reject going below zero or, for CUSTOMER accounts, above cash.
+    // delta is in öre. CHECK constraints reject going below zero or, for CUSTOMER
+    // accounts, above cash.
     public void adjustReservedCash(Connection conn, long accountId, long delta) throws SQLException {
         String sql = "UPDATE accounts SET reserved_cash = reserved_cash + ? WHERE account_id = ?";
 

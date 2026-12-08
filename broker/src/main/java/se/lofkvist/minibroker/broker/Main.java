@@ -15,19 +15,17 @@ import se.lofkvist.minibroker.engine.MatchingEngine;
 
 public class Main {
     public static void main(String[] args) {
-        // Database settings from the environment, defaulting to the Compose database.
+        // Defaults match compose.yaml.
         String dbUrl = Objects.requireNonNullElse(System.getenv("MINIBROKER_DB_URL"),
                 "jdbc:postgresql://localhost:5433/minibroker");
         String dbUser = Objects.requireNonNullElse(System.getenv("MINIBROKER_DB_USER"), "minibroker");
         String dbPassword = Objects.requireNonNullElse(System.getenv("MINIBROKER_DB_PASSWORD"), "minibroker");
 
-        // One DataSource for the whole app: Flyway and the Broker get connections from it.
         PGSimpleDataSource dataSource = new PGSimpleDataSource();
         dataSource.setUrl(dbUrl);
         dataSource.setUser(dbUser);
         dataSource.setPassword(dbPassword);
 
-        // Apply pending migrations (src/main/resources/db/migration) before anything else.
         MigrateResult result = Flyway.configure()
                 .dataSource(dataSource)
                 .load()

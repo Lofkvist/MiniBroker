@@ -215,8 +215,8 @@ class PlaceOrderTest {
         OrderRequest first = limit(buyer, symbol, Side.BUY, 100, 10);
         broker.placeOrder(first);
 
-        // Same account and clientOrderId, different order: the UNIQUE constraint fails
-        // in step 3, after step 2 reserved cash, so the rollback must undo that too.
+        // The UNIQUE constraint fails after cash was reserved, so the rollback must undo
+        // the reservation too.
         OrderRequest repeat = new OrderRequest(buyer, first.clientOrderId(), symbol, Side.BUY,
                 OrderType.LIMIT, 100L, 20);
         assertThrows(SQLException.class, () -> broker.placeOrder(repeat));
