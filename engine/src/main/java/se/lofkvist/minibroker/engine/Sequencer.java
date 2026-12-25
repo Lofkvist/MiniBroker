@@ -15,15 +15,22 @@ import se.lofkvist.minibroker.engine.journal.JournalWriter;
 // is uncertain, so the sequencer stops accepting input.
 //
 // Only the sequencer may call the engine's processOrder and cancel: its lock is what
-// keeps a result's status and remaining consistent with its trades.
+// keeps a result's status and remaining consistent with its trades. The exception is
+// Replay, which runs before the sequencer exists.
 public class Sequencer {
+
+    // The engine's answer to one input.
+    public sealed interface Result permits OrderResult, CancelResult {
+        long sequence();
+    }
 
     // status and remaining as matching left the order, read under the lock: once it
     // rests, a later input can fill or cancel it.
-    public record OrderResult(long sequence, List<Trade> trades, OrderStatus status, long remaining) {
+    public record OrderResult(long sequence, List<Trade> trades, OrderStatus status, long remaining)
+            implements Result {
     }
 
-    public record CancelResult(long sequence, OptionalLong cancelledQuantity) {
+    public record CancelResult(long sequence, OptionalLong cancelledQuantity) implements Result {
     }
 
     private final JournalWriter journal;

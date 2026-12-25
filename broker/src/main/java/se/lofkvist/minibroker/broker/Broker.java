@@ -2,9 +2,7 @@ package se.lofkvist.minibroker.broker;
 
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.util.List;
 
 import javax.sql.DataSource;
@@ -21,6 +19,7 @@ import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
 import se.lofkvist.minibroker.broker.repository.LedgerRepository;
 import se.lofkvist.minibroker.broker.repository.OrderRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
+import se.lofkvist.minibroker.broker.repository.TradeRepository;
 import se.lofkvist.minibroker.engine.MatchingEngine;
 import se.lofkvist.minibroker.engine.Order;
 import se.lofkvist.minibroker.engine.OrderStatus;
@@ -42,18 +41,21 @@ public class Broker {
     private final InstrumentRepository instrumentRepository;
     private final PositionRepository positionRepository;
     private final OrderRepository orderRepository;
+    private final TradeRepository tradeRepository;
     private final MatchingEngine matchingEngine;
     private final Sequencer sequencer;
 
     Broker(DataSource dataSource, AccountRepository accountRepository, LedgerRepository ledgerRepository,
             InstrumentRepository instrumentRepository, PositionRepository positionRepository,
-            OrderRepository orderRepository, MatchingEngine matchingEngine, Sequencer sequencer) {
+            OrderRepository orderRepository, TradeRepository tradeRepository, MatchingEngine matchingEngine,
+            Sequencer sequencer) {
         this.dataSource = dataSource;
         this.accountRepository = accountRepository;
         this.ledgerRepository = ledgerRepository;
         this.instrumentRepository = instrumentRepository;
         this.positionRepository = positionRepository;
         this.orderRepository = orderRepository;
+        this.tradeRepository = tradeRepository;
         this.matchingEngine = matchingEngine;
         this.sequencer = sequencer;
     }
@@ -144,8 +146,6 @@ public class Broker {
     // Returns the order id.
     long placeOrder(OrderRequest request) throws SQLException, IOException {
         OrderRow orderRow;
-        long reservedCash = 0;
-        long reservedShares = 0;
 
         // Validate, reserve and store in one transaction, so an order never exists
         // without its reservation.
@@ -190,7 +190,6 @@ public class Broker {
                     }
 
                     accountRepository.adjustReservedCash(conn, request.accountId(), toReserve);
-                    reservedCash = toReserve;
                 } else {
                     Position position = positionRepository
                             .findByAccountAndSymbol(conn, request.accountId(), request.symbol())
@@ -204,7 +203,6 @@ public class Broker {
 
                     positionRepository.adjustReservedQuantity(conn, request.accountId(), request.symbol(),
                             request.quantity());
-                    reservedShares = request.quantity();
                 }
 
                 // A duplicate clientOrderId is rejected by a UNIQUE constraint.
@@ -235,21 +233,11 @@ public class Broker {
         // whether it reached the journal is only known at restart, where reconcile
         // settles it.
         OrderResult orderResult = sequencer.submit(order);
-        OrderStatus statusAfterMatching = orderResult.status();
-        long remainingAfterMatching = orderResult.remaining();
 
         // A crash from here on leaves the database behind the engine; reconcile at
         // startup books what is missing.
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
-
-            try {
-                orderRepository.updateSequence(conn, orderRow.orderId(), orderResult.sequence());
-                conn.commit();
-            } catch (SQLException | RuntimeException e) {
-                conn.rollback();
-                throw e;
-            }
 
             // One transaction per trade: the engine has already made them, so a failure
             // must not undo the ones before it.
@@ -263,39 +251,8 @@ public class Broker {
                 }
             }
 
-            // Release the reservation the order no longer needs. onTrade released what
-            // each trade used; a resting LIMIT order keeps enough for its remainder.
             try {
-                boolean cancelled = statusAfterMatching == OrderStatus.CANCELLED;
-                boolean resting = !cancelled && order.orderType() == OrderType.LIMIT && remainingAfterMatching > 0;
-                long filled = order.quantity() - remainingAfterMatching;
-
-                if (order.side() == Side.BUY) {
-                    long spent = 0;
-                    for (Trade trade : orderResult.trades()) {
-                        spent = Math.addExact(spent, Math.multiplyExact(trade.price(), trade.quantity()));
-                    }
-                    long stillReserved = reservedCash - spent;
-                    long keep = resting ? Math.multiplyExact(order.price(), remainingAfterMatching) : 0;
-                    long release = stillReserved - keep;
-                    if (release > 0) {
-                        accountRepository.adjustReservedCash(conn, order.accountId(), -release);
-                    }
-                } else {
-                    long stillReserved = reservedShares - filled;
-                    long keep = resting ? remainingAfterMatching : 0;
-                    long release = stillReserved - keep;
-                    if (release > 0) {
-                        positionRepository.adjustReservedQuantity(conn, order.accountId(), order.symbol(), -release);
-                    }
-                }
-
-                // onTrade stored fills; a cancel comes only from the engine.
-                if (cancelled) {
-                    orderRepository.updateRemainingAndStatus(conn, order.orderId(), remainingAfterMatching,
-                            OrderStatus.CANCELLED);
-                }
-
+                finishOrder(conn, orderRow, orderResult);
                 conn.commit();
             } catch (SQLException | RuntimeException e) {
                 conn.rollback();
@@ -304,6 +261,49 @@ public class Broker {
         }
 
         return orderRow.orderId();
+    }
+
+    // Last booking step of a placed order, after its trades: releases the reservation
+    // the order no longer needs, stores a cancelled leftover, and stores the sequence.
+    // The sequence is stored last, so a stored sequence means the order is fully booked.
+    // onTrade released what each trade used; a resting LIMIT order keeps enough for its
+    // remainder. Uses only the fields of orderRow fixed at placement. The caller owns
+    // the transaction.
+    void finishOrder(Connection conn, OrderRow orderRow, OrderResult result) throws SQLException {
+        boolean cancelled = result.status() == OrderStatus.CANCELLED;
+        boolean resting = !cancelled && orderRow.orderType() == OrderType.LIMIT && result.remaining() > 0;
+        long filled = orderRow.quantity() - result.remaining();
+
+        if (orderRow.side() == Side.BUY) {
+            // Stored orders always have a price: MARKET was stored as IOC.
+            long price = orderRow.price();
+            long reserved = Math.multiplyExact(price, orderRow.quantity());
+            long spent = 0;
+            for (Trade trade : result.trades()) {
+                spent = Math.addExact(spent, Math.multiplyExact(trade.price(), trade.quantity()));
+            }
+            long stillReserved = reserved - spent;
+            long keep = resting ? Math.multiplyExact(price, result.remaining()) : 0;
+            long release = stillReserved - keep;
+            if (release > 0) {
+                accountRepository.adjustReservedCash(conn, orderRow.accountId(), -release);
+            }
+        } else {
+            long stillReserved = orderRow.quantity() - filled;
+            long keep = resting ? result.remaining() : 0;
+            long release = stillReserved - keep;
+            if (release > 0) {
+                positionRepository.adjustReservedQuantity(conn, orderRow.accountId(), orderRow.symbol(), -release);
+            }
+        }
+
+        // onTrade stored fills; a cancel comes only from the engine.
+        if (cancelled) {
+            orderRepository.updateRemainingAndStatus(conn, orderRow.orderId(), result.remaining(),
+                    OrderStatus.CANCELLED);
+        }
+
+        orderRepository.updateSequence(conn, orderRow.orderId(), result.sequence());
     }
 
     // Converts a MARKET order into an IOC limited to MARKET_BAND_PERCENT from the best
@@ -346,22 +346,7 @@ public class Broker {
         long quantity = trade.quantity();
         long tradeAmount = Math.multiplyExact(trade.price(), quantity);
 
-        String sql = "INSERT INTO trades (trade_id, buy_order_id, sell_order_id, buy_account_id, "
-                + "sell_account_id, symbol, price, quantity, executed_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, trade.tradeId());
-            ps.setLong(2, trade.buyOrderId());
-            ps.setLong(3, trade.sellOrderId());
-            ps.setLong(4, buyer);
-            ps.setLong(5, seller);
-            ps.setString(6, symbol);
-            ps.setLong(7, trade.price());
-            ps.setLong(8, quantity);
-            ps.setTimestamp(9, Timestamp.from(trade.executedAt()));
-
-            ps.executeUpdate();
-        }
+        tradeRepository.insertTrade(conn, trade);
 
         long transactionId = ledgerRepository.insertTradeTransaction(conn, trade.tradeId());
         ledgerRepository.insertEntry(conn, transactionId, buyer, "SEK", -tradeAmount);
@@ -408,20 +393,28 @@ public class Broker {
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                if (orderRow.side() == Side.BUY) {
-                    accountRepository.adjustReservedCash(conn, accountId,
-                            -Math.multiplyExact(orderRow.price(), cancelledQuantity));
-                } else {
-                    positionRepository.adjustReservedQuantity(conn, accountId, orderRow.symbol(), -cancelledQuantity);
-                }
-
-                orderRepository.updateStatus(conn, orderId, OrderStatus.CANCELLED);
-
+                applyCancel(conn, orderRow, cancelledQuantity);
                 conn.commit();
             } catch (SQLException | RuntimeException e) {
                 conn.rollback();
                 throw e;
             }
         }
+    }
+
+    // Releases what a cancel freed and marks the order CANCELLED, together, so a
+    // CANCELLED order has had its cancel booked. cancelledQuantity is the engine's
+    // remaining at the cancel; remaining is left to fill() for trades still being
+    // booked. The caller owns the transaction.
+    void applyCancel(Connection conn, OrderRow orderRow, long cancelledQuantity) throws SQLException {
+        if (orderRow.side() == Side.BUY) {
+            accountRepository.adjustReservedCash(conn, orderRow.accountId(),
+                    -Math.multiplyExact(orderRow.price(), cancelledQuantity));
+        } else {
+            positionRepository.adjustReservedQuantity(conn, orderRow.accountId(), orderRow.symbol(),
+                    -cancelledQuantity);
+        }
+
+        orderRepository.updateStatus(conn, orderRow.orderId(), OrderStatus.CANCELLED);
     }
 }

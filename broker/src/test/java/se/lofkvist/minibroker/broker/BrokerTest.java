@@ -34,6 +34,7 @@ import se.lofkvist.minibroker.broker.repository.InstrumentRepository;
 import se.lofkvist.minibroker.broker.repository.LedgerRepository;
 import se.lofkvist.minibroker.broker.repository.OrderRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
+import se.lofkvist.minibroker.broker.repository.TradeRepository;
 import se.lofkvist.minibroker.engine.MatchingEngine;
 import se.lofkvist.minibroker.engine.Sequencer;
 import se.lofkvist.minibroker.engine.journal.JournalWriter;
@@ -70,7 +71,7 @@ class BrokerTest {
         journal = new JournalWriter(journalPath);
         MatchingEngine engine = new MatchingEngine(1);
         broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
-                new InstrumentRepository(), new PositionRepository(), new OrderRepository(),
+                new InstrumentRepository(), new PositionRepository(), new OrderRepository(), new TradeRepository(),
                 engine, new Sequencer(journal, engine, 1));
     }
 
