@@ -101,6 +101,17 @@ class SequencerTest {
     }
 
     @Test
+    void resultKeepsTheStatusFromMatchingAfterALaterFill() throws IOException {
+        sequencer.submit(limit(1, 10, Side.SELL, 100, 5));
+        Sequencer.OrderResult buy = sequencer.submit(limit(2, 20, Side.BUY, 100, 8));
+
+        sequencer.submit(limit(3, 10, Side.SELL, 100, 3));
+
+        assertEquals(OrderStatus.PARTIALLY_FILLED, buy.status());
+        assertEquals(3, buy.remaining());
+    }
+
+    @Test
     void cancelReturnsTheRemainingQuantity() throws IOException {
         sequencer.submit(limit(1, 10, Side.BUY, 100, 5));
 
@@ -153,11 +164,11 @@ class SequencerTest {
 
     private static Order limit(long orderId, long accountId, Side side, long price, long quantity) {
         return new Order(orderId, accountId, "c-" + orderId, "VOLV-B", side, OrderType.LIMIT, price,
-                quantity, quantity, 0, OrderStatus.NEW, CREATED_AT);
+                quantity, quantity, OrderStatus.NEW, CREATED_AT);
     }
 
     private static Order toOrder(JournalRecord.NewOrder o) {
         return new Order(o.orderId(), o.accountId(), o.clientOrderId(), o.symbol(), o.side(), o.orderType(),
-                o.price(), o.quantity(), o.quantity(), o.sequence(), OrderStatus.NEW, o.createdAt());
+                o.price(), o.quantity(), o.quantity(), OrderStatus.NEW, o.createdAt());
     }
 }

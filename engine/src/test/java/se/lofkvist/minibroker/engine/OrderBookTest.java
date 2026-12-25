@@ -21,7 +21,7 @@ class OrderBookTest {
     // The id doubles as the sequence number, so later orders are "younger".
     private Order order(long accountId, Side side, OrderType type, long price, long quantity) {
         long id = nextId++;
-        return new Order(id, accountId, "c" + id, "VOLV-B", side, type, price, quantity, quantity, id,
+        return new Order(id, accountId, "c" + id, "VOLV-B", side, type, price, quantity, quantity,
                 OrderStatus.NEW, Instant.EPOCH);
     }
 
@@ -464,7 +464,6 @@ class OrderBookTest {
                 25000,
                 100,
                 100,
-                0,
                 OrderStatus.NEW,
                 Instant.now());
         Order ord2 = new Order(1,
@@ -476,7 +475,6 @@ class OrderBookTest {
                 24900,
                 100,
                 100,
-                1,
                 OrderStatus.NEW,
                 Instant.now());
 

@@ -13,9 +13,14 @@ import se.lofkvist.minibroker.engine.journal.JournalWriter;
 //
 // If a journal append fails, the file may end in a torn record and the engine's state
 // is uncertain, so the sequencer stops accepting input.
+//
+// Only the sequencer may call the engine's processOrder and cancel: its lock is what
+// keeps a result's status and remaining consistent with its trades.
 public class Sequencer {
 
-    public record OrderResult(long sequence, List<Trade> trades) {
+    // status and remaining as matching left the order, read under the lock: once it
+    // rests, a later input can fill or cancel it.
+    public record OrderResult(long sequence, List<Trade> trades, OrderStatus status, long remaining) {
     }
 
     public record CancelResult(long sequence, OptionalLong cancelledQuantity) {
@@ -50,7 +55,7 @@ public class Sequencer {
         nextSequence++;
 
         List<Trade> trades = engine.processOrder(order);
-        return new OrderResult(sequence, trades);
+        return new OrderResult(sequence, trades, order.status(), order.remaining());
     }
 
     // The cancel is journaled even if the engine finds no resting order, since replay

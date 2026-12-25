@@ -1,5 +1,6 @@
 package se.lofkvist.minibroker.broker;
 
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -24,6 +25,8 @@ import se.lofkvist.minibroker.engine.MatchingEngine;
 import se.lofkvist.minibroker.engine.Order;
 import se.lofkvist.minibroker.engine.OrderStatus;
 import se.lofkvist.minibroker.engine.OrderType;
+import se.lofkvist.minibroker.engine.Sequencer;
+import se.lofkvist.minibroker.engine.Sequencer.OrderResult;
 import se.lofkvist.minibroker.engine.Side;
 import se.lofkvist.minibroker.engine.Trade;
 
@@ -40,10 +43,11 @@ public class Broker {
     private final PositionRepository positionRepository;
     private final OrderRepository orderRepository;
     private final MatchingEngine matchingEngine;
+    private final Sequencer sequencer;
 
     Broker(DataSource dataSource, AccountRepository accountRepository, LedgerRepository ledgerRepository,
             InstrumentRepository instrumentRepository, PositionRepository positionRepository,
-            OrderRepository orderRepository, MatchingEngine matchingEngine) {
+            OrderRepository orderRepository, MatchingEngine matchingEngine, Sequencer sequencer) {
         this.dataSource = dataSource;
         this.accountRepository = accountRepository;
         this.ledgerRepository = ledgerRepository;
@@ -51,6 +55,7 @@ public class Broker {
         this.positionRepository = positionRepository;
         this.orderRepository = orderRepository;
         this.matchingEngine = matchingEngine;
+        this.sequencer = sequencer;
     }
 
     long createAccount(AccountType type, String label) throws SQLException {
@@ -137,7 +142,7 @@ public class Broker {
 
     // Validates, reserves and stores the order, matches it, then books the trades.
     // Returns the order id.
-    long placeOrder(OrderRequest request) throws SQLException {
+    long placeOrder(OrderRequest request) throws SQLException, IOException {
         OrderRow orderRow;
         long reservedCash = 0;
         long reservedShares = 0;
@@ -212,7 +217,7 @@ public class Broker {
             }
         }
 
-        // price is never null here; sequence is null until the sequencer exists.
+        // price is never null here: MARKET was converted to IOC.
         Order order = new Order(
                 orderRow.orderId(),
                 orderRow.accountId(),
@@ -223,24 +228,32 @@ public class Broker {
                 orderRow.price() != null ? orderRow.price() : 0,
                 orderRow.quantity(),
                 orderRow.remaining(),
-                orderRow.sequence() != null ? orderRow.sequence() : 0,
                 orderRow.status(),
                 orderRow.createdAt());
 
-        List<Trade> trades = matchingEngine.processOrder(order);
+        // If the journal append fails, the order is left as stored, with sequence NULL:
+        // whether it reached the journal is only known at restart, where reconcile
+        // settles it.
+        OrderResult orderResult = sequencer.submit(order);
+        OrderStatus statusAfterMatching = orderResult.status();
+        long remainingAfterMatching = orderResult.remaining();
 
-        // Captured now: once the order rests, other threads can change it.
-        OrderStatus statusAfterMatching = order.status();
-        long remainingAfterMatching = order.remaining();
-
-        // Known gap until the sequencer: a crash here leaves the book and the
-        // database out of sync.
+        // A crash from here on leaves the database behind the engine; reconcile at
+        // startup books what is missing.
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
 
+            try {
+                orderRepository.updateSequence(conn, orderRow.orderId(), orderResult.sequence());
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+
             // One transaction per trade: the engine has already made them, so a failure
             // must not undo the ones before it.
-            for (Trade trade : trades) {
+            for (Trade trade : orderResult.trades()) {
                 try {
                     onTrade(conn, trade);
                     conn.commit();
@@ -259,7 +272,7 @@ public class Broker {
 
                 if (order.side() == Side.BUY) {
                     long spent = 0;
-                    for (Trade trade : trades) {
+                    for (Trade trade : orderResult.trades()) {
                         spent = Math.addExact(spent, Math.multiplyExact(trade.price(), trade.quantity()));
                     }
                     long stillReserved = reservedCash - spent;
@@ -370,7 +383,7 @@ public class Broker {
         orderRepository.fill(conn, trade.sellOrderId(), quantity);
     }
 
-    void cancelOrder(long accountId, long orderId) throws SQLException {
+    void cancelOrder(long accountId, long orderId) throws SQLException, IOException {
         OrderRow orderRow;
         try (Connection conn = dataSource.getConnection()) {
             orderRow = orderRepository.findById(conn, orderId)
@@ -387,11 +400,11 @@ public class Broker {
 
         // The engine decides. Its remaining quantity is what to release: trades made
         // just before the cancel release their own part in onTrade.
-        long cancelledQuantity = matchingEngine.cancel(orderRow.symbol(), orderRow.orderId())
+        long cancelledQuantity = sequencer.cancel(orderRow.symbol(), orderRow.orderId()).cancelledQuantity()
                 .orElseThrow(() -> new IllegalArgumentException("Order " + orderId + " is no longer in the book"));
 
-        // remaining is left to fill() for trades still being booked. Known gap until
-        // the sequencer: a crash here leaves the engine and database out of sync.
+        // remaining is left to fill() for trades still being booked. A crash here leaves
+        // the order open in the database; reconcile at startup applies the cancel.
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {

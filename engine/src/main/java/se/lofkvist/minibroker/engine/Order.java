@@ -13,12 +13,11 @@ public class Order {
     private final long price; // in öre; NULL in the database for MARKET orders
     private final long quantity;
     private long remaining;
-    private final long sequence;
     private OrderStatus status;
     private final Instant createdAt;
 
     public Order(long orderId, long accountId, String clientOrderId, String symbol, Side side,
-            OrderType orderType, long price, long quantity, long remaining, long sequence,
+            OrderType orderType, long price, long quantity, long remaining,
             OrderStatus status, Instant createdAt) {
         this.orderId = orderId;
         this.accountId = accountId;
@@ -29,7 +28,6 @@ public class Order {
         this.price = price;
         this.quantity = quantity;
         this.remaining = remaining;
-        this.sequence = sequence;
         this.status = status;
         this.createdAt = createdAt;
     }

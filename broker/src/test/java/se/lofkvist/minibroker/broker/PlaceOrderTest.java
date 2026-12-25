@@ -1,8 +1,12 @@
 package se.lofkvist.minibroker.broker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -13,8 +17,10 @@ import java.util.List;
 import java.util.Map;
 
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -34,13 +40,17 @@ import se.lofkvist.minibroker.broker.repository.PositionRepository;
 import se.lofkvist.minibroker.engine.MatchingEngine;
 import se.lofkvist.minibroker.engine.OrderStatus;
 import se.lofkvist.minibroker.engine.OrderType;
+import se.lofkvist.minibroker.engine.Sequencer;
 import se.lofkvist.minibroker.engine.Side;
+import se.lofkvist.minibroker.engine.journal.JournalReader;
+import se.lofkvist.minibroker.engine.journal.JournalRecord;
+import se.lofkvist.minibroker.engine.journal.JournalWriter;
 
 // Tests for Broker.placeOrder and Broker.cancelOrder: validation, reservations,
 // matching, booking trades and cancelling.
 //
-// All tests share one database and one MatchingEngine, so nothing is reset between
-// them. Each test therefore uses its own accounts and its own instrument (a fresh
+// All tests share one database, one MatchingEngine and one journal, so nothing is
+// reset between them. Each test therefore uses its own accounts and its own instrument (a fresh
 // symbol), so its order book starts empty and no other test's orders can match it.
 @Testcontainers
 class PlaceOrderTest {
@@ -51,11 +61,16 @@ class PlaceOrderTest {
     static PGSimpleDataSource dataSource;
     static Broker broker;
 
+    @TempDir
+    static Path journalDir;
+    static Path journalPath;
+    static JournalWriter journal;
+
     // Counters for unique symbols, client order ids and deposit references.
     static long nextId = 1;
 
     @BeforeAll
-    static void setUp() {
+    static void setUp() throws IOException {
         dataSource = new PGSimpleDataSource();
         dataSource.setUrl(postgres.getJdbcUrl());
         dataSource.setUser(postgres.getUsername());
@@ -63,15 +78,23 @@ class PlaceOrderTest {
 
         Flyway.configure().dataSource(dataSource).load().migrate();
 
+        journalPath = journalDir.resolve("journal.bin");
+        journal = new JournalWriter(journalPath);
+        MatchingEngine engine = new MatchingEngine(1);
         broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
                 new InstrumentRepository(), new PositionRepository(), new OrderRepository(),
-                new MatchingEngine(1));
+                engine, new Sequencer(journal, engine, 1));
+    }
+
+    @AfterAll
+    static void tearDown() throws IOException {
+        journal.close();
     }
 
     // ---- Rejected orders --------------------------------------------------------
 
     @Test
-    void marketBuyWithNoAsksIsRejected() throws SQLException {
+    void marketBuyWithNoAsksIsRejected() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
 
@@ -83,7 +106,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void marketBuyNeedingMoreThanSpendableCashIsRejected() throws SQLException {
+    void marketBuyNeedingMoreThanSpendableCashIsRejected() throws Exception {
         String symbol = instrument();
         long buyer = customer(1_000);
         long seller = customer(0);
@@ -99,7 +122,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void unknownAccountIsRejected() throws SQLException {
+    void unknownAccountIsRejected() throws Exception {
         String symbol = instrument();
 
         assertThrows(IllegalArgumentException.class,
@@ -107,7 +130,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void nonCustomerAccountIsRejected() throws SQLException {
+    void nonCustomerAccountIsRejected() throws Exception {
         String symbol = instrument();
         long brokerAccount = broker.createAccount(AccountType.BROKER, "Broker");
 
@@ -118,7 +141,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void unknownInstrumentIsRejected() throws SQLException {
+    void unknownInstrumentIsRejected() throws Exception {
         long buyer = customer(100_000);
 
         assertThrows(IllegalArgumentException.class,
@@ -129,7 +152,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void haltedInstrumentIsRejected() throws SQLException {
+    void haltedInstrumentIsRejected() throws Exception {
         String symbol = instrument();
         try (Connection conn = dataSource.getConnection()) {
             new InstrumentRepository().updateStatus(conn, symbol, InstrumentStatus.HALTED);
@@ -144,7 +167,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void priceNotMultipleOfTickSizeIsRejected() throws SQLException {
+    void priceNotMultipleOfTickSizeIsRejected() throws Exception {
         String symbol = instrument(5, 1); // prices must be multiples of 5 öre
         long buyer = customer(100_000);
 
@@ -156,7 +179,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void quantityNotMultipleOfLotSizeIsRejected() throws SQLException {
+    void quantityNotMultipleOfLotSizeIsRejected() throws Exception {
         String symbol = instrument(1, 10); // quantities must be multiples of 10
         long buyer = customer(100_000);
 
@@ -168,7 +191,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void buyNeedingMoreThanSpendableCashIsRejected() throws SQLException {
+    void buyNeedingMoreThanSpendableCashIsRejected() throws Exception {
         String symbol = instrument();
         long buyer = customer(1_000);
         // A resting order reserves 600, leaving 400 spendable.
@@ -183,7 +206,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void sellWithoutPositionIsRejected() throws SQLException {
+    void sellWithoutPositionIsRejected() throws Exception {
         String symbol = instrument();
         long seller = customer(0);
 
@@ -194,7 +217,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void sellOfMoreThanSpendableSharesIsRejected() throws SQLException {
+    void sellOfMoreThanSpendableSharesIsRejected() throws Exception {
         String symbol = instrument();
         long seller = customer(0);
         giveShares(seller, symbol, 10, 1_000);
@@ -209,7 +232,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void repeatedClientOrderIdIsRejectedAndReservesNothing() throws SQLException {
+    void repeatedClientOrderIdIsRejectedAndReservesNothing() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         OrderRequest first = limit(buyer, symbol, Side.BUY, 100, 10);
@@ -228,7 +251,7 @@ class PlaceOrderTest {
     // ---- Orders that rest in the book -------------------------------------------
 
     @Test
-    void restingLimitBuyReservesPriceTimesQuantity() throws SQLException {
+    void restingLimitBuyReservesPriceTimesQuantity() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
 
@@ -243,7 +266,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void restingLimitSellReservesShares() throws SQLException {
+    void restingLimitSellReservesShares() throws Exception {
         String symbol = instrument();
         long seller = customer(0);
         giveShares(seller, symbol, 100, 5_000);
@@ -259,7 +282,7 @@ class PlaceOrderTest {
     // ---- Orders that trade ------------------------------------------------------
 
     @Test
-    void matchingOrdersMoveCashAndSharesAndFillBothOrders() throws SQLException {
+    void matchingOrdersMoveCashAndSharesAndFillBothOrders() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -299,7 +322,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void tradeIsBookedInABalancedLedger() throws SQLException {
+    void tradeIsBookedInABalancedLedger() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -325,7 +348,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void partlyFilledRestingSellKeepsSharesReservedForTheRest() throws SQLException {
+    void partlyFilledRestingSellKeepsSharesReservedForTheRest() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -343,7 +366,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void buyTradingBelowItsLimitReleasesTheDifference() throws SQLException {
+    void buyTradingBelowItsLimitReleasesTheDifference() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -360,7 +383,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void partlyFilledBuyRestsWithReservationForTheRest() throws SQLException {
+    void partlyFilledBuyRestsWithReservationForTheRest() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -378,7 +401,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void iocLeftoverIsCancelledAndItsReservationReleased() throws SQLException {
+    void iocLeftoverIsCancelledAndItsReservationReleased() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -397,7 +420,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void fokThatCannotFillCompletelyIsCancelledWithoutTrading() throws SQLException {
+    void fokThatCannotFillCompletelyIsCancelledWithoutTrading() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -419,7 +442,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void marketBuyTradesWithinFivePercentOfBestAskAndCancelsTheRest() throws SQLException {
+    void marketBuyTradesWithinFivePercentOfBestAskAndCancelsTheRest() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -446,7 +469,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void marketBuyLimitIsRoundedDownToTheTickSize() throws SQLException {
+    void marketBuyLimitIsRoundedDownToTheTickSize() throws Exception {
         String symbol = instrument(5, 1); // prices must be multiples of 5 öre
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -462,7 +485,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void marketSellTradesWithinFivePercentOfBestBidAndCancelsTheRest() throws SQLException {
+    void marketSellTradesWithinFivePercentOfBestBidAndCancelsTheRest() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -490,7 +513,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void marketSellLimitIsRoundedUpToTheTickSize() throws SQLException {
+    void marketSellLimitIsRoundedUpToTheTickSize() throws Exception {
         String symbol = instrument(5, 1); // prices must be multiples of 5 öre
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -506,7 +529,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void marketSellWithNoBidsIsRejected() throws SQLException {
+    void marketSellWithNoBidsIsRejected() throws Exception {
         String symbol = instrument();
         long seller = customer(0);
         giveShares(seller, symbol, 100, 5_000);
@@ -519,7 +542,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void orderMeetingTheAccountsOwnOrderIsCancelledAndReleased() throws SQLException {
+    void orderMeetingTheAccountsOwnOrderIsCancelledAndReleased() throws Exception {
         String symbol = instrument();
         long trader = customer(100_000);
         giveShares(trader, symbol, 100, 5_000);
@@ -541,7 +564,7 @@ class PlaceOrderTest {
     // ---- Cancelling orders ------------------------------------------------------
 
     @Test
-    void cancellingARestingBuyReleasesItsCash() throws SQLException {
+    void cancellingARestingBuyReleasesItsCash() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long buyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
@@ -557,7 +580,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void cancellingARestingSellReleasesItsShares() throws SQLException {
+    void cancellingARestingSellReleasesItsShares() throws Exception {
         String symbol = instrument();
         long seller = customer(0);
         giveShares(seller, symbol, 100, 5_000);
@@ -572,7 +595,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void cancellingAPartlyFilledOrderReleasesOnlyWhatIsLeft() throws SQLException {
+    void cancellingAPartlyFilledOrderReleasesOnlyWhatIsLeft() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -592,7 +615,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void aCancelledOrderNoLongerTrades() throws SQLException {
+    void aCancelledOrderNoLongerTrades() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -608,7 +631,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void cancellingAnotherAccountsOrderIsRejectedAndChangesNothing() throws SQLException {
+    void cancellingAnotherAccountsOrderIsRejectedAndChangesNothing() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long stranger = customer(100_000);
@@ -630,7 +653,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void cancellingAnUnknownOrderIsRejected() throws SQLException {
+    void cancellingAnUnknownOrderIsRejected() throws Exception {
         long account = customer(0);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
@@ -640,7 +663,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void cancellingAFilledOrderIsRejected() throws SQLException {
+    void cancellingAFilledOrderIsRejected() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long seller = customer(0);
@@ -655,7 +678,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void cancellingTwiceIsRejectedAndReleasesOnlyOnce() throws SQLException {
+    void cancellingTwiceIsRejectedAndReleasesOnlyOnce() throws Exception {
         String symbol = instrument();
         long buyer = customer(100_000);
         long otherBuyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 5)); // keeps 500 reserved
@@ -670,7 +693,7 @@ class PlaceOrderTest {
     }
 
     @Test
-    void fillOfACancelledOrderKeepsItCancelled() throws SQLException {
+    void fillOfACancelledOrderKeepsItCancelled() throws Exception {
         // The race cancelOrder is built for: the engine trades part of an order, the
         // order is cancelled, and only then is the trade booked. Here the late
         // booking is played by calling fill() directly after the cancel.
@@ -687,6 +710,106 @@ class PlaceOrderTest {
         OrderRow sell = order(sellId);
         assertEquals(OrderStatus.CANCELLED, sell.status());
         assertEquals(6, sell.remaining());
+    }
+
+    // ---- Sequencing and the journal ---------------------------------------------
+
+    @Test
+    void restingOrderIsJournaledAndStoresItsSequence() throws Exception {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+
+        long orderId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 250, 10));
+
+        OrderRow order = order(orderId);
+        JournalRecord.NewOrder record = (JournalRecord.NewOrder) journalRecord(order.sequence());
+        assertEquals(orderId, record.orderId());
+        assertEquals(buyer, record.accountId());
+        assertEquals(order.clientOrderId(), record.clientOrderId());
+        assertEquals(symbol, record.symbol());
+        assertEquals(Side.BUY, record.side());
+        assertEquals(OrderType.LIMIT, record.orderType());
+        assertEquals(250, record.price());
+        assertEquals(10, record.quantity());
+        assertEquals(order.createdAt(), record.createdAt());
+    }
+
+    @Test
+    void consecutiveOrdersGetConsecutiveSequences() throws Exception {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+
+        long first = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+        long second = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+
+        assertEquals(order(first).sequence() + 1, order(second).sequence());
+    }
+
+    @Test
+    void orderThatTradesStoresItsSequence() throws Exception {
+        String symbol = instrument();
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        long buyer = customer(100_000);
+        broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 10));
+
+        long buyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+
+        OrderRow buy = order(buyId);
+        assertEquals(OrderStatus.FILLED, buy.status());
+        assertEquals(buyId, ((JournalRecord.NewOrder) journalRecord(buy.sequence())).orderId());
+    }
+
+    @Test
+    void marketOrderIsJournaledAsTheIocItBecame() throws Exception {
+        String symbol = instrument();
+        long seller = customer(0);
+        giveShares(seller, symbol, 100, 5_000);
+        long buyer = customer(100_000);
+        broker.placeOrder(limit(seller, symbol, Side.SELL, 100, 10));
+
+        long buyId = broker.placeOrder(market(buyer, symbol, Side.BUY, 10));
+
+        JournalRecord.NewOrder record = (JournalRecord.NewOrder) journalRecord(order(buyId).sequence());
+        assertEquals(OrderType.IOC, record.orderType());
+        assertEquals(105, record.price());
+    }
+
+    @Test
+    void cancelIsJournaled() throws Exception {
+        String symbol = instrument();
+        long buyer = customer(100_000);
+        long buyId = broker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10));
+
+        broker.cancelOrder(buyer, buyId);
+
+        List<JournalRecord> records = JournalReader.readAll(journalPath);
+        assertTrue(records.stream().anyMatch(r -> r instanceof JournalRecord.Cancel c
+                && c.symbol().equals(symbol) && c.orderId() == buyId));
+    }
+
+    @Test
+    void failedJournalWriteLeavesTheOrderStoredWithoutSequence() throws Exception {
+        // Its own sequencer, so the shared one keeps working for the other tests.
+        MatchingEngine engine = new MatchingEngine(1);
+        JournalWriter brokenJournal = new JournalWriter(journalDir.resolve("broken.bin"));
+        brokenJournal.close();
+        Broker brokenBroker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
+                new InstrumentRepository(), new PositionRepository(), new OrderRepository(),
+                engine, new Sequencer(brokenJournal, engine, 1));
+        String symbol = instrument();
+        long buyer = customer(100_000);
+
+        assertThrows(IOException.class,
+                () -> brokenBroker.placeOrder(limit(buyer, symbol, Side.BUY, 100, 10)));
+
+        // Reconcile at startup decides this order's fate from the journal.
+        assertEquals(1, countOrders(buyer));
+        OrderRow order = ordersOf(buyer).get(0);
+        assertEquals(OrderStatus.NEW, order.status());
+        assertNull(order.sequence());
+        assertEquals(1_000, account(buyer).reservedCash());
+        assertNull(engine.bestBid(symbol));
     }
 
     // ---- Helpers ----------------------------------------------------------------
@@ -748,6 +871,26 @@ class PlaceOrderTest {
         try (Connection conn = dataSource.getConnection()) {
             return new OrderRepository().findById(conn, orderId).orElseThrow();
         }
+    }
+
+    // The journal record with the given sequence; sequences start at 1 with no gaps.
+    private static JournalRecord journalRecord(long sequence) throws IOException {
+        return JournalReader.readAll(journalPath).get((int) (sequence - 1));
+    }
+
+    private static List<OrderRow> ordersOf(long accountId) throws SQLException {
+        List<OrderRow> orders = new ArrayList<>();
+        try (Connection conn = dataSource.getConnection();
+                PreparedStatement ps = conn.prepareStatement(
+                        "SELECT order_id FROM orders WHERE account_id = ? ORDER BY order_id")) {
+            ps.setLong(1, accountId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    orders.add(new OrderRepository().findById(conn, rs.getLong(1)).orElseThrow());
+                }
+            }
+        }
+        return orders;
     }
 
     private static long countOrders(long accountId) throws SQLException {

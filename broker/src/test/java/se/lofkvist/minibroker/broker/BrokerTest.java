@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -14,8 +16,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -31,6 +35,8 @@ import se.lofkvist.minibroker.broker.repository.LedgerRepository;
 import se.lofkvist.minibroker.broker.repository.OrderRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
 import se.lofkvist.minibroker.engine.MatchingEngine;
+import se.lofkvist.minibroker.engine.Sequencer;
+import se.lofkvist.minibroker.engine.journal.JournalWriter;
 
 // Runs against a real, throwaway Postgres started in Docker by Testcontainers.
 @Testcontainers
@@ -42,11 +48,16 @@ class BrokerTest {
     static PGSimpleDataSource dataSource;
     static Broker broker;
 
+    @TempDir
+    static Path journalDir;
+    static Path journalPath;
+    static JournalWriter journal;
+
     // For unique instrument symbols.
     static long nextSymbol = 1;
 
     @BeforeAll
-    static void setUp() {
+    static void setUp() throws IOException {
         dataSource = new PGSimpleDataSource();
         dataSource.setUrl(postgres.getJdbcUrl());
         dataSource.setUser(postgres.getUsername());
@@ -55,9 +66,17 @@ class BrokerTest {
         // Same migrations as production, so the tests run against the real schema.
         Flyway.configure().dataSource(dataSource).load().migrate();
 
+        journalPath = journalDir.resolve("journal.bin");
+        journal = new JournalWriter(journalPath);
+        MatchingEngine engine = new MatchingEngine(1);
         broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
                 new InstrumentRepository(), new PositionRepository(), new OrderRepository(),
-                new MatchingEngine(1));
+                engine, new Sequencer(journal, engine, 1));
+    }
+
+    @AfterAll
+    static void tearDown() throws IOException {
+        journal.close();
     }
 
     @Test

@@ -19,7 +19,7 @@ class MatchingEngineTest {
 
     private Order limit(long accountId, String symbol, Side side, long price, long quantity) {
         long id = nextId++;
-        return new Order(id, accountId, "c" + id, symbol, side, OrderType.LIMIT, price, quantity, quantity, id,
+        return new Order(id, accountId, "c" + id, symbol, side, OrderType.LIMIT, price, quantity, quantity,
                 OrderStatus.NEW, Instant.EPOCH);
     }
 

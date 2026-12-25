@@ -107,6 +107,20 @@ public class OrderRepository {
         }
     }
 
+    public void updateSequence(Connection conn, long orderId, long sequence) throws SQLException {
+        String sql = "UPDATE orders SET sequence = ? WHERE order_id = ? AND sequence IS NULL";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, sequence);
+            ps.setLong(2, orderId);
+
+            int rows = ps.executeUpdate();
+            if (rows != 1) {
+                throw new IllegalStateException("No order with id " + orderId + ", or it already has a sequence");
+            }
+        }
+    }
+
     private OrderRow toOrderRow(ResultSet rs) throws SQLException {
         return new OrderRow(
                 rs.getLong("order_id"),
