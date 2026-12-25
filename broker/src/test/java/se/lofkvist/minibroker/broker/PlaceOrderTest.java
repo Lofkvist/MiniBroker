@@ -51,8 +51,9 @@ import se.lofkvist.minibroker.engine.journal.JournalWriter;
 // matching, booking trades and cancelling.
 //
 // All tests share one database, one MatchingEngine and one journal, so nothing is
-// reset between them. Each test therefore uses its own accounts and its own instrument (a fresh
-// symbol), so its order book starts empty and no other test's orders can match it.
+// reset between them. Each test therefore uses its own accounts and its own instrument
+// (a fresh symbol), so its order book starts empty and no other test's orders can
+// match it.
 @Testcontainers
 class PlaceOrderTest {
 
@@ -642,7 +643,7 @@ class PlaceOrderTest {
                 () -> broker.cancelOrder(stranger, buyId));
 
         // Same message as for an order that does not exist.
-        assertEquals("No order " + buyId, e.getMessage());
+        assertEquals("No order with id " + buyId, e.getMessage());
         assertEquals(OrderStatus.NEW, order(buyId).status());
         assertEquals(1_000, account(buyer).reservedCash());
 
@@ -660,7 +661,7 @@ class PlaceOrderTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> broker.cancelOrder(account, 999_999));
 
-        assertEquals("No order 999999", e.getMessage());
+        assertEquals("No order with id 999999", e.getMessage());
     }
 
     @Test

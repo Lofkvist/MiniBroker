@@ -3,7 +3,6 @@ package se.lofkvist.minibroker.broker;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.List;
 
 import javax.sql.DataSource;
 
@@ -80,7 +79,7 @@ public class Broker {
                         .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
                 if (account.accountType() != AccountType.CUSTOMER) {
                     throw new IllegalArgumentException(
-                            "Deposits are only allowed into CUSTOMER accounts, not " + account.accountType());
+                            "Deposits can only be made into CUSTOMER accounts, not " + account.accountType());
                 }
 
                 long externalAccountId = accountRepository.findExternalAccountId(conn);
@@ -106,10 +105,10 @@ public class Broker {
     long transferSecuritiesIn(long accountId, String symbol, long quantity, long cost, String externalReference)
             throws SQLException {
         if (quantity <= 0) {
-            throw new IllegalArgumentException("Quantity less than or equal to zero.");
+            throw new IllegalArgumentException("Quantity must be positive, was " + quantity);
         }
         if (cost < 0) {
-            throw new IllegalArgumentException("Cost less than zero.");
+            throw new IllegalArgumentException("Cost must not be negative, was " + cost);
         }
 
         try (Connection conn = dataSource.getConnection()) {
@@ -162,8 +161,8 @@ public class Broker {
                         .orElseThrow(
                                 () -> new IllegalArgumentException("No instrument with symbol " + request.symbol()));
                 if (instrument.status() != InstrumentStatus.ACTIVE) {
-                    throw new IllegalArgumentException(
-                            "Instrument " + request.symbol() + " is not ACTIVE, it is " + instrument.status());
+                    throw new IllegalArgumentException("Only ACTIVE instruments can be traded, "
+                            + request.symbol() + " is " + instrument.status());
                 }
                 if (request.price() != null && request.price() % instrument.tickSize() != 0) {
                     throw new IllegalArgumentException("Price " + request.price() + " is not a multiple of "
@@ -186,7 +185,7 @@ public class Broker {
 
                     if (toReserve > spendableCash) {
                         throw new IllegalArgumentException("Insufficient funds: order needs " + toReserve
-                                + " öre, spendable is " + spendableCash);
+                                + " öre, spendable is " + spendableCash + " öre");
                     }
 
                     accountRepository.adjustReservedCash(conn, request.accountId(), toReserve);
@@ -372,11 +371,11 @@ public class Broker {
         OrderRow orderRow;
         try (Connection conn = dataSource.getConnection()) {
             orderRow = orderRepository.findById(conn, orderId)
-                    .orElseThrow(() -> new IllegalArgumentException("No order " + orderId));
+                    .orElseThrow(() -> new IllegalArgumentException("No order with id " + orderId));
         }
         // Same message as a missing order, so order ids of other accounts are not revealed.
         if (orderRow.accountId() != accountId) {
-            throw new IllegalArgumentException("No order " + orderId);
+            throw new IllegalArgumentException("No order with id " + orderId);
         }
         if (orderRow.status() != OrderStatus.NEW && orderRow.status() != OrderStatus.PARTIALLY_FILLED) {
             throw new IllegalArgumentException("Only NEW or PARTIALLY_FILLED orders can be cancelled, order "
@@ -388,8 +387,8 @@ public class Broker {
         long cancelledQuantity = sequencer.cancel(orderRow.symbol(), orderRow.orderId()).cancelledQuantity()
                 .orElseThrow(() -> new IllegalArgumentException("Order " + orderId + " is no longer in the book"));
 
-        // remaining is left to fill() for trades still being booked. A crash here leaves
-        // the order open in the database; reconcile at startup applies the cancel.
+        // A crash here leaves the order open in the database; reconcile at startup
+        // applies the cancel.
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {

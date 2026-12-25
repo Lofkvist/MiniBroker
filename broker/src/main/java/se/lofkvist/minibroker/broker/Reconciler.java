@@ -11,7 +11,9 @@ import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.OrderRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
 import se.lofkvist.minibroker.broker.repository.TradeRepository;
+import se.lofkvist.minibroker.engine.OrderStatus;
 import se.lofkvist.minibroker.engine.Sequencer;
+import se.lofkvist.minibroker.engine.Side;
 import se.lofkvist.minibroker.engine.Trade;
 import se.lofkvist.minibroker.engine.journal.JournalRecord;
 
@@ -53,7 +55,7 @@ class Reconciler {
     void reconcile(List<JournalRecord> records, List<Sequencer.Result> results) throws SQLException {
         if (records.size() != results.size()) {
             throw new IllegalArgumentException(
-                    records.size() + " journal records but " + results.size() + " replay results");
+                    "Replay returned " + results.size() + " results for " + records.size() + " journal records");
         }
 
         try (Connection conn = dataSource.getConnection()) {
@@ -77,7 +79,8 @@ class Reconciler {
             throws SQLException {
         // placeOrder stores the row before journaling, so a journaled order always has one.
         OrderRow orderRow = orderRepository.findById(conn, record.orderId())
-                .orElseThrow(() -> new IllegalStateException("No order with id " + record.orderId()));
+                .orElseThrow(() -> new IllegalStateException(
+                        "Journaled order " + record.orderId() + " has no orders row"));
 
         if (orderRow.sequence() != null) {
             return;
@@ -109,25 +112,49 @@ class Reconciler {
     // Books a cancel the engine made but cancelOrder did not get to store.
     private void reconcileCancel(Connection conn, JournalRecord.Cancel record, Sequencer.CancelResult result)
             throws SQLException {
-        // TODO: If result.cancelledQuantity() is empty, nothing was resting: return.
-        // cancelOrder threw before touching the database in that case.
+        if (result.cancelledQuantity().isEmpty()) {
+            return;
+        }
 
-        // TODO: Load the order row by record.orderId(). If it is already CANCELLED, the
-        // cancel is booked: return.
+        OrderRow orderRow = orderRepository.findById(conn, record.orderId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Journaled order " + record.orderId() + " has no orders row"));
+        if (orderRow.status() == OrderStatus.CANCELLED) {
+            return;
+        }
 
-        // TODO: Call broker.applyCancel(conn, row, quantity) and commit, rolling back and
-        // rethrowing on failure.
+        try {
+            broker.applyCancel(conn, orderRow, result.cancelledQuantity().getAsLong());
+            conn.commit();
+        } catch (SQLException | RuntimeException e) {
+            conn.rollback();
+            throw e;
+        }
     }
 
     // Rejects orders that placeOrder stored and reserved for, but that never reached the
     // journal. The engine never saw them, so they never traded.
+    // A rejected order keeps sequence NULL, so only NEW ones are fetched: a second run
+    // must not release the reservation again.
     private void rejectUnjournaledOrders(Connection conn) throws SQLException {
-        // TODO: Find every order with sequence NULL and status NEW. Needs a new repository
-        // query. A rejected order keeps sequence NULL, so the status check is what stops
-        // a second run from releasing it again.
+        for (OrderRow orderRow : orderRepository.findNewWithoutSequence(conn)) {
+            try {
+                // The whole reservation, as placeOrder made it.
+                if (orderRow.side() == Side.BUY) {
+                    accountRepository.adjustReservedCash(conn, orderRow.accountId(),
+                            -Math.multiplyExact(orderRow.price(), orderRow.quantity()));
+                } else {
+                    positionRepository.adjustReservedQuantity(conn, orderRow.accountId(), orderRow.symbol(),
+                            -orderRow.quantity());
+                }
 
-        // TODO: For each, in one transaction: release its whole reservation (BUY:
-        // price * quantity in cash, SELL: quantity in shares, as placeOrder reserved it)
-        // and set its status to REJECTED. Commit, or roll back and rethrow.
+                orderRepository.updateStatus(conn, orderRow.orderId(), OrderStatus.REJECTED);
+
+                conn.commit();
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
     }
 }

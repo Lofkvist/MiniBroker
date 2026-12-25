@@ -46,9 +46,7 @@ public class Sequencer {
     }
 
     public synchronized OrderResult submit(Order order) throws IOException {
-        if (failed) {
-            throw new IllegalStateException("Sequencer stopped after a journal write failure");
-        }
+        requireRunning();
         long sequence = nextSequence;
         JournalRecord record = new JournalRecord.NewOrder(sequence, order.orderId(), order.accountId(),
                 order.clientOrderId(), order.symbol(), order.side(), order.orderType(), order.price(),
@@ -68,9 +66,7 @@ public class Sequencer {
     // The cancel is journaled even if the engine finds no resting order, since replay
     // must see every input the engine saw.
     public synchronized CancelResult cancel(String symbol, long orderId) throws IOException {
-        if (failed) {
-            throw new IllegalStateException("Sequencer stopped after a journal write failure");
-        }
+        requireRunning();
         long sequence = nextSequence;
         JournalRecord record = new JournalRecord.Cancel(sequence, symbol, orderId);
         try {
@@ -83,5 +79,12 @@ public class Sequencer {
 
         OptionalLong cancelledQuantity = engine.cancel(symbol, orderId);
         return new CancelResult(sequence, cancelledQuantity);
+    }
+
+    private void requireRunning() {
+        if (failed) {
+            throw new IllegalStateException(
+                    "Sequencer stopped after a failed journal write; restart to replay and reconcile");
+        }
     }
 }

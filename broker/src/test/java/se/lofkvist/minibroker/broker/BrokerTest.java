@@ -80,6 +80,8 @@ class BrokerTest {
         journal.close();
     }
 
+    // ---- Accounts ---------------------------------------------------------------
+
     @Test
     void createAccountStoresNewAccountWithZeroBalances() throws SQLException {
         long id = broker.createAccount(AccountType.CUSTOMER, "ISK");
@@ -132,9 +134,10 @@ class BrokerTest {
         assertEquals(before, countRows("accounts"));
     }
 
-    // --- deposit ---
+    // ---- Deposits ---------------------------------------------------------------
     // The EXTERNAL account is shared by all tests, so its balance is checked as a change
-    // (after - before), never as an absolute value. Each test uses its own bank references.
+    // (after - before), never as an absolute value. Each test uses its own bank
+    // references.
 
     @Test
     void depositMovesCashFromExternalToCustomer() throws SQLException {
@@ -224,6 +227,8 @@ class BrokerTest {
 
         assertEquals(transactionsBefore, countRows("ledger_transactions"));
     }
+
+    // ---- Securities transfers in ------------------------------------------------
 
     @Test
     void transferSecuritiesInGivesTheCustomerTheSharesAndTheirCost() throws SQLException {
@@ -367,8 +372,8 @@ class BrokerTest {
         assertEquals(0, countPositions(external));
     }
 
-    // Test-only helpers: read straight from the database so the tests check what was
-    // actually stored.
+    // ---- Helpers ----------------------------------------------------------------
+    // Read straight from the database, so the tests check what was actually stored.
     private static Account readAccount(long id) throws SQLException {
         String sql = "SELECT account_id, account_type, label, cash, reserved_cash, created_at "
                 + "FROM accounts WHERE account_id = ?";

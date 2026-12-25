@@ -1,0 +1,74 @@
+# MiniBroker
+
+A small stock broker and exchange, built to learn Java and finance.
+
+## Stack
+
+- Java 21, Gradle multi-module (Kotlin DSL)
+- `engine`: matching engine, journal and sequencer. Pure Java, no runtime dependencies.
+- `broker`: accounts, risk checks, double-entry ledger. PostgreSQL via plain JDBC, Flyway migrations.
+- Tests: JUnit, Testcontainers (needs Docker running) for the broker.
+
+## Commands
+
+- Build and run all tests: `./gradlew build`
+- One module: `./gradlew :engine:test`, `./gradlew :broker:test`
+- Local database: `docker compose up -d` (Postgres on host port 5433)
+- After a build, confirm tests actually ran: test result XML in `*/build/test-results/test/` must show `skipped="0"`.
+
+## Rules
+
+- Never edit an applied Flyway migration (`V*__*.sql`), not even comments: Flyway checksums them. Add a new migration instead.
+- Money is `long` in öre; quantities are `long` in shares. No floating point.
+- Work directly on `main`. Commit and push only when asked, after a passing build.
+- Comments in files are professional and minimal: why, invariants, formats, contracts. No tutorial comments.
+
+## Conventions
+
+Errors
+- `IllegalArgumentException`: the caller's request is rejected (bad input, unknown account, insufficient funds). The message is safe to show the customer.
+- `IllegalStateException`: a broken invariant or a bug (a row that must exist is missing, a stopped sequencer).
+- `IOException`: journal I/O. A failed append stops the sequencer until restart.
+- `SQLException`: let it propagate; CHECK and UNIQUE constraints are part of the validation.
+- Messages: sentence case, no trailing period, include the offending value. Patterns:
+  - Lookup: `No order with id 7`, `No instrument with symbol VOLV-B`
+  - Rule: `Quantity must be positive, was 0`, `Cost must not be negative, was -5`
+  - Wrong kind or state: `Only CUSTOMER accounts can place orders, not BROKER`
+  - Shortfall: `Insufficient funds: order needs 1050 öre, spendable is 1000 öre`
+- A request for another account's order gets the same message as a missing one, so ids of other accounts are not revealed.
+
+Comments
+- `//` comments only. Say why, invariants, units, formats and contracts (who owns the transaction, what may be null); not what the next line does.
+- Update or delete a comment when the code it describes changes.
+- Tests: a class comment says what is shared between tests; `// ---- Section ---...` markers group tests; a short comment explains a non-obvious number.
+
+Code
+- SQL lives in repositories; `Broker` and `Reconciler` own connections and transactions.
+- Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
+- A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
+- Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup.
+- Lines at most 120 characters; imports sorted, unused ones removed.
+- Domain values that mirror a table row are records (`Account`, `OrderRow`, ...); `Order` is mutable because the engine fills it.
+
+## Working with the user
+
+- The user is learning Java and finance. Explain one concept at a time, in plain language, without comparisons to other languages.
+- The user writes some core logic themselves, and leaves some to Claude. "Check" means review and explain; do not edit their files unless asked.
+- Do exactly what is asked. Offer extras in one line.
+- When the user is stuck on a Java API, show the actual few lines for the current step with a short comment per line.
+
+## Roadmap
+
+Step 4: sequencer, journal, replay
+
+- [x] Journal: `JournalRecord`, `JournalWriter`, `JournalReader` (torn-tail truncation, CRC32, sequence check)
+- [x] `Sequencer`: sequence numbers, journal before processing, stop after a failed write
+- [x] Feeding the engine: `synchronized` for now; revisit a single thread reading a queue at the benchmarks
+- [x] Wire `Broker` through the `Sequencer`; store `orders.sequence`; journal at `data/journal.bin`
+- [x] Replay at startup, then reconcile the database with the engine (`Replay`, `Reconciler`)
+- [ ] `firstTradeId`: always 1 once replay rebuilds the books
+
+Later
+
+- Kafka between engine and broker
+- Benchmarks: journal throughput, fsync cost, group commit

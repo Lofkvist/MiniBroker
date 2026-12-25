@@ -4,6 +4,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import se.lofkvist.minibroker.broker.domain.OrderRequest;
@@ -52,6 +54,22 @@ public class OrderRepository {
                 }
                 return Optional.of(toOrderRow(rs));
             }
+        }
+    }
+
+    // Orders stored by placeOrder that never got a sequence and are still NEW, oldest first.
+    public List<OrderRow> findNewWithoutSequence(Connection conn) throws SQLException {
+        String sql = "SELECT order_id, account_id, client_order_id, symbol, side, order_type, "
+                + "price, quantity, remaining, sequence, status, created_at "
+                + "FROM orders WHERE sequence IS NULL AND status = 'NEW' ORDER BY order_id";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+                ResultSet rs = ps.executeQuery()) {
+            List<OrderRow> orders = new ArrayList<>();
+            while (rs.next()) {
+                orders.add(toOrderRow(rs));
+            }
+            return orders;
         }
     }
 

@@ -18,7 +18,6 @@ class OrderBookTest {
     // ---- Helpers ----------------------------------------------------------------
 
     // A new order with the fields the tests care about; the rest is filled in.
-    // The id doubles as the sequence number, so later orders are "younger".
     private Order order(long accountId, Side side, OrderType type, long price, long quantity) {
         long id = nextId++;
         return new Order(id, accountId, "c" + id, "VOLV-B", side, type, price, quantity, quantity,

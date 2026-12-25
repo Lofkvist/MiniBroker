@@ -68,7 +68,8 @@ public class Main {
         try (JournalWriter journal = new JournalWriter(journalPath)) {
             Sequencer sequencer = new Sequencer(journal, engine, records.size() + 1L);
             Broker broker = new Broker(dataSource, accountRepository, new LedgerRepository(),
-                    new InstrumentRepository(), positionRepository, orderRepository, tradeRepository, engine, sequencer);
+                    new InstrumentRepository(), positionRepository, orderRepository, tradeRepository, engine,
+                    sequencer);
 
             // Before the broker accepts requests.
             new Reconciler(dataSource, broker, accountRepository, positionRepository, orderRepository,

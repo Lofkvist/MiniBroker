@@ -4,13 +4,14 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.TreeMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
+// The bids and asks for one symbol. Not thread-safe: MatchingEngine serializes access.
 public class OrderBook {
 
     private final String symbol;
@@ -167,24 +168,24 @@ public class OrderBook {
 
     // Returns the cancelled quantity, or empty if the order is not resting.
     public OptionalLong cancel(long orderId) {
-        Order ord = ordersById.get(orderId);
-        if (ord == null) {
+        Order order = ordersById.get(orderId);
+        if (order == null) {
             return OptionalLong.empty();
         }
 
-        long price = ord.price();
-        Side side = ord.side();
+        long price = order.price();
+        Side side = order.side();
 
         ArrayDeque<Order> queue = (side == Side.BUY ? bids : asks).get(price);
-        queue.remove(ord);
+        queue.remove(order);
 
         if (queue.isEmpty()) {
             (side == Side.BUY ? bids : asks).remove(price);
         }
 
         ordersById.remove(orderId);
-        ord.cancel();
+        order.cancel();
 
-        return OptionalLong.of(ord.remaining());
+        return OptionalLong.of(order.remaining());
     }
 }

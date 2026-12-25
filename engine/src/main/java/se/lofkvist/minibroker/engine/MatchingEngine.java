@@ -13,7 +13,8 @@ public class MatchingEngine {
     private final Map<String, OrderBook> books = new HashMap<>();
     private final AtomicLong nextTradeId;
 
-    // firstTradeId is 1 for an empty database, otherwise one past the highest stored trade_id.
+    // firstTradeId is 1 for an engine rebuilt by Replay, so replayed trades get their
+    // original ids.
     public MatchingEngine(long firstTradeId) {
         this.nextTradeId = new AtomicLong(firstTradeId);
     }

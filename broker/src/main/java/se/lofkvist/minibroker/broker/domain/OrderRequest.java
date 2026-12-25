@@ -16,19 +16,19 @@ public record OrderRequest(long accountId,
 
     // Checks that need the database are done in Broker.placeOrder.
     public OrderRequest {
-        Objects.requireNonNull(clientOrderId, "clientOrderId");
-        Objects.requireNonNull(symbol, "symbol");
-        Objects.requireNonNull(side, "side");
-        Objects.requireNonNull(orderType, "orderType");
+        Objects.requireNonNull(clientOrderId, "Client order id must not be null");
+        Objects.requireNonNull(symbol, "Symbol must not be null");
+        Objects.requireNonNull(side, "Side must not be null");
+        Objects.requireNonNull(orderType, "Order type must not be null");
 
         if (clientOrderId.isBlank()) {
-            throw new IllegalArgumentException("clientOrderId must not be blank");
+            throw new IllegalArgumentException("Client order id must not be blank");
         }
         if (symbol.isBlank()) {
-            throw new IllegalArgumentException("symbol must not be blank");
+            throw new IllegalArgumentException("Symbol must not be blank");
         }
         if (quantity <= 0) {
-            throw new IllegalArgumentException("quantity must be positive, was " + quantity);
+            throw new IllegalArgumentException("Quantity must be positive, was " + quantity);
         }
         if (orderType == OrderType.MARKET && price != null) {
             throw new IllegalArgumentException("MARKET orders must not have a price, was " + price);
@@ -37,7 +37,7 @@ public record OrderRequest(long accountId,
             throw new IllegalArgumentException(orderType + " orders must have a price");
         }
         if (price != null && price <= 0) {
-            throw new IllegalArgumentException("price must be positive, was " + price);
+            throw new IllegalArgumentException("Price must be positive, was " + price);
         }
     }
 }

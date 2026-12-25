@@ -60,7 +60,7 @@ public class AccountRepository {
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    throw new IllegalStateException("No EXTERNAL account found.");
+                    throw new IllegalStateException("No EXTERNAL account");
                 }
                 return rs.getLong("account_id");
             }

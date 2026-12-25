@@ -2,7 +2,8 @@ package se.lofkvist.minibroker.engine;
 
 import java.time.Instant;
 
-// Matches the "orders" table.
+// An order inside the engine. remaining and status change as it trades; everything
+// else is fixed when it arrives.
 public class Order {
     private final long orderId;
     private final long accountId;
@@ -10,7 +11,7 @@ public class Order {
     private final String symbol;
     private final Side side;
     private final OrderType orderType;
-    private final long price; // in öre; NULL in the database for MARKET orders
+    private final long price; // in öre; ignored for MARKET orders
     private final long quantity;
     private long remaining;
     private OrderStatus status;
@@ -80,8 +81,8 @@ public class Order {
         this.status = OrderStatus.CANCELLED;
     }
 
-    public void fill(long qty) {
-        this.remaining -= qty;
+    public void fill(long filled) {
+        this.remaining -= filled;
         if (this.remaining == 0) {
             this.status = OrderStatus.FILLED;
         } else {
