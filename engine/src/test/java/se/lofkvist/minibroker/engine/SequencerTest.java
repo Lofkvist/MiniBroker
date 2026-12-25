@@ -37,7 +37,7 @@ class SequencerTest {
     void setUp() throws IOException {
         journalPath = dir.resolve("journal.bin");
         writer = new JournalWriter(journalPath);
-        engine = new MatchingEngine(1);
+        engine = new MatchingEngine();
         sequencer = new Sequencer(writer, engine, 1);
     }
 
@@ -127,7 +127,7 @@ class SequencerTest {
         sequencer.cancel("VOLV-B", 1);
         original.addAll(sequencer.submit(limit(3, 20, Side.BUY, 101, 8)).trades());
 
-        MatchingEngine fresh = new MatchingEngine(1);
+        MatchingEngine fresh = new MatchingEngine();
         List<Trade> replayed = new ArrayList<>();
         for (JournalRecord record : JournalReader.readAll(journalPath)) {
             switch (record) {

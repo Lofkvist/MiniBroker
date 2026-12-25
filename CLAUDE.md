@@ -66,9 +66,10 @@ Step 4: sequencer, journal, replay
 - [x] Feeding the engine: `synchronized` for now; revisit a single thread reading a queue at the benchmarks
 - [x] Wire `Broker` through the `Sequencer`; store `orders.sequence`; journal at `data/journal.bin`
 - [x] Replay at startup, then reconcile the database with the engine (`Replay`, `Reconciler`)
-- [ ] `firstTradeId`: always 1 once replay rebuilds the books
+- [x] Trade ids always start at 1, since replay rebuilds every trade (`MatchingEngine` has no `firstTradeId`)
 
 Later
 
 - Kafka between engine and broker
 - Benchmarks: journal throughput, fsync cost, group commit
+- Snapshots of the books, so replay starts from the latest snapshot; the trade id counter then comes from the snapshot

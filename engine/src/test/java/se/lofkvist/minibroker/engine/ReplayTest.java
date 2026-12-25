@@ -27,7 +27,7 @@ class ReplayTest {
 
     @Test
     void emptyJournalLeavesTheEngineEmpty() {
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
 
         assertTrue(Replay.run(List.of(), engine).isEmpty());
         assertNull(engine.bestBid("VOLV-B"));
@@ -39,7 +39,7 @@ class ReplayTest {
         Path journalPath = dir.resolve("journal.bin");
         List<Sequencer.Result> original = new ArrayList<>();
         try (JournalWriter writer = new JournalWriter(journalPath)) {
-            Sequencer sequencer = new Sequencer(writer, new MatchingEngine(1), 1);
+            Sequencer sequencer = new Sequencer(writer, new MatchingEngine(), 1);
             original.add(sequencer.submit(limit(1, 10, Side.SELL, 100, 5)));
             original.add(sequencer.submit(limit(2, 10, Side.SELL, 101, 5)));
             original.add(sequencer.submit(limit(3, 20, Side.BUY, 101, 8))); // fills 1, part of 2
@@ -48,7 +48,7 @@ class ReplayTest {
             original.add(sequencer.submit(order(4, 20, Side.BUY, OrderType.IOC, 101, 3))); // nothing left to buy
         }
 
-        List<Sequencer.Result> replayed = Replay.run(JournalReader.readAll(journalPath), new MatchingEngine(1));
+        List<Sequencer.Result> replayed = Replay.run(JournalReader.readAll(journalPath), new MatchingEngine());
 
         assertEquals(original, replayed);
     }
@@ -60,7 +60,7 @@ class ReplayTest {
                 newOrder(2, limit(2, 20, Side.BUY, 100, 8)),
                 newOrder(3, limit(3, 10, Side.SELL, 100, 3)));
 
-        List<Sequencer.Result> results = Replay.run(records, new MatchingEngine(1));
+        List<Sequencer.Result> results = Replay.run(records, new MatchingEngine());
 
         Sequencer.OrderResult buy = (Sequencer.OrderResult) results.get(1);
         assertEquals(OrderStatus.PARTIALLY_FILLED, buy.status());
@@ -69,7 +69,7 @@ class ReplayTest {
 
     @Test
     void replayRebuildsTheRestingOrders() {
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
         List<JournalRecord> records = List.of(
                 newOrder(1, limit(1, 10, Side.BUY, 99, 5)),
                 newOrder(2, limit(2, 10, Side.SELL, 102, 5)),
@@ -84,7 +84,7 @@ class ReplayTest {
 
     @Test
     void tradeIdsContinueAfterTheReplayedTrades() {
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
         List<JournalRecord> records = List.of(
                 newOrder(1, limit(1, 10, Side.SELL, 100, 10)),
                 newOrder(2, limit(2, 20, Side.BUY, 100, 4)));
@@ -98,7 +98,7 @@ class ReplayTest {
     @Test
     void cancelOfAnOrderThatIsNotRestingReturnsEmpty() {
         List<Sequencer.Result> results = Replay.run(
-                List.of(new JournalRecord.Cancel(1, "VOLV-B", 42)), new MatchingEngine(1));
+                List.of(new JournalRecord.Cancel(1, "VOLV-B", 42)), new MatchingEngine());
 
         assertEquals(new Sequencer.CancelResult(1, OptionalLong.empty()), results.get(0));
     }

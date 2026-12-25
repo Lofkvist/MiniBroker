@@ -82,7 +82,7 @@ class PlaceOrderTest {
 
         journalPath = journalDir.resolve("journal.bin");
         journal = new JournalWriter(journalPath);
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
         broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
                 new InstrumentRepository(), new PositionRepository(), new OrderRepository(), new TradeRepository(),
                 engine, new Sequencer(journal, engine, 1));
@@ -793,7 +793,7 @@ class PlaceOrderTest {
     @Test
     void failedJournalWriteLeavesTheOrderStoredWithoutSequence() throws Exception {
         // Its own sequencer, so the shared one keeps working for the other tests.
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
         JournalWriter brokenJournal = new JournalWriter(journalDir.resolve("broken.bin"));
         brokenJournal.close();
         Broker brokenBroker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),

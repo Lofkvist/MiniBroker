@@ -91,7 +91,7 @@ class ReconcilerTest {
 
         journalPath = journalDir.resolve("journal.bin");
         journal = new JournalWriter(journalPath);
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
         sequencer = new Sequencer(journal, engine, 1);
         broker = new Broker(dataSource, accountRepository, new LedgerRepository(), new InstrumentRepository(),
                 positionRepository, orderRepository, tradeRepository, engine, sequencer);
@@ -293,7 +293,7 @@ class ReconcilerTest {
     // What Main does at startup: replay the journal into a new engine, then reconcile.
     private static void reconcile() throws IOException, SQLException {
         List<JournalRecord> records = JournalReader.readAll(journalPath);
-        List<Sequencer.Result> results = Replay.run(records, new MatchingEngine(1));
+        List<Sequencer.Result> results = Replay.run(records, new MatchingEngine());
         new Reconciler(dataSource, broker, accountRepository, positionRepository, orderRepository,
                 tradeRepository).reconcile(records, results);
     }

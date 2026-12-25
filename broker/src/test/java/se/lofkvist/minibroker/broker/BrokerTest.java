@@ -69,7 +69,7 @@ class BrokerTest {
 
         journalPath = journalDir.resolve("journal.bin");
         journal = new JournalWriter(journalPath);
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
         broker = new Broker(dataSource, new AccountRepository(), new LedgerRepository(),
                 new InstrumentRepository(), new PositionRepository(), new OrderRepository(), new TradeRepository(),
                 engine, new Sequencer(journal, engine, 1));

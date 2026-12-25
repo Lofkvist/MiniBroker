@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 // trade id counter. The matching rules themselves are tested in OrderBookTest.
 class MatchingEngineTest {
 
-    private final MatchingEngine engine = new MatchingEngine(1);
+    private final MatchingEngine engine = new MatchingEngine();
     private long nextId = 1;
 
     private Order limit(long accountId, String symbol, Side side, long price, long quantity) {
@@ -35,13 +35,11 @@ class MatchingEngineTest {
     }
 
     @Test
-    void tradeIdsStartAtFirstTradeId() {
-        MatchingEngine restarted = new MatchingEngine(500);
+    void tradeIdsStartAtOne() {
+        engine.processOrder(limit(1, "VOLV-B", Side.SELL, 100, 1));
+        List<Trade> trades = engine.processOrder(limit(2, "VOLV-B", Side.BUY, 100, 1));
 
-        restarted.processOrder(limit(1, "VOLV-B", Side.SELL, 100, 1));
-        List<Trade> trades = restarted.processOrder(limit(2, "VOLV-B", Side.BUY, 100, 1));
-
-        assertEquals(500, trades.get(0).tradeId());
+        assertEquals(1, trades.get(0).tradeId());
     }
 
     @Test

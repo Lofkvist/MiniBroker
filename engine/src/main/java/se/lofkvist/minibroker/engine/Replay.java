@@ -13,9 +13,9 @@ public final class Replay {
     private Replay() {
     }
 
-    // engine must be new, with firstTradeId 1, so the replayed trades get the same ids
-    // as the originals. Returns one result per record, in sequence order, equal to what
-    // the Sequencer returned when the record was first processed.
+    // engine must be new, so the replayed trades get the same ids as the originals.
+    // Returns one result per record, in sequence order, equal to what the Sequencer
+    // returned when the record was first processed.
     public static List<Sequencer.Result> run(List<JournalRecord> records, MatchingEngine engine) {
         List<Sequencer.Result> results = new ArrayList<>(records.size());
 

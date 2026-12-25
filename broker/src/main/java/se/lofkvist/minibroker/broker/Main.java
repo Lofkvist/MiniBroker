@@ -58,7 +58,7 @@ public class Main {
         List<JournalRecord> records = JournalReader.readAll(journalPath);
         System.out.println("Journal: " + records.size() + " record(s) in " + journalPath);
 
-        MatchingEngine engine = new MatchingEngine(1);
+        MatchingEngine engine = new MatchingEngine();
         List<Sequencer.Result> results = Replay.run(records, engine);
 
         AccountRepository accountRepository = new AccountRepository();

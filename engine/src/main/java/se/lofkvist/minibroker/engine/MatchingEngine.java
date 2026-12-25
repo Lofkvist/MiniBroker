@@ -11,13 +11,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public class MatchingEngine {
 
     private final Map<String, OrderBook> books = new HashMap<>();
-    private final AtomicLong nextTradeId;
-
-    // firstTradeId is 1 for an engine rebuilt by Replay, so replayed trades get their
-    // original ids.
-    public MatchingEngine(long firstTradeId) {
-        this.nextTradeId = new AtomicLong(firstTradeId);
-    }
+    // Starts at 1 on every start: Replay redoes every trade since the first, so the
+    // replayed trades get their original ids and reconcile can recognise them.
+    private final AtomicLong nextTradeId = new AtomicLong(1);
 
     // Updates the order's remaining and status; a LIMIT remainder rests in the book.
     public synchronized List<Trade> processOrder(Order order) {
