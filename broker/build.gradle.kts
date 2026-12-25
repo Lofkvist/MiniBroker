@@ -40,5 +40,5 @@ tasks.test {
 }
 
 application {
-    mainClass = "se.lofkvist.minibroker.broker.Main"
+    mainClass = "se.lofkvist.minibroker.broker.MiniBrokerApplication"
 }

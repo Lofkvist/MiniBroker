@@ -6,14 +6,15 @@ A small stock broker and exchange, built to learn Java and finance.
 
 - Java 21, Gradle multi-module (Kotlin DSL)
 - `engine`: matching engine, journal and sequencer. Pure Java, no runtime dependencies.
-- `broker`: accounts, risk checks, double-entry ledger. PostgreSQL via plain JDBC, Flyway migrations.
-- Tests: JUnit, Testcontainers (needs Docker running) for the broker.
+- `broker`: accounts, risk checks, double-entry ledger. A Spring Boot 4.2 application (`MiniBrokerApplication`); PostgreSQL via plain JDBC, Flyway migrations run by Spring Boot at startup.
+- Tests: JUnit, Testcontainers (needs Docker running) for the broker; `@SpringBootTest` for tests that start the whole application.
 
 ## Commands
 
 - Build and run all tests: `./gradlew build`
 - One module: `./gradlew :engine:test`, `./gradlew :broker:test`
 - Local database: `docker compose up -d` (Postgres on host port 5433)
+- Run the application: `./gradlew :broker:bootRun` (port 8080; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables.
 - After a build, confirm tests actually ran: test result XML in `*/build/test-results/test/` must show `skipped="0"`.
 
 ## Rules
@@ -44,6 +45,8 @@ Comments
 
 Code
 - SQL lives in repositories; `Broker` and `Reconciler` own connections and transactions.
+- Beans are declared explicitly with `@Bean` methods in `BrokerConfiguration`, not by annotating classes for scanning. Startup recovery (replay, then reconcile) runs while the beans are created, so it finishes before the HTTP port opens.
+- Library versions come from Spring Boot's BOM; declare dependencies without a version unless Boot does not manage them.
 - Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
 - A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
 - Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup.
@@ -67,6 +70,14 @@ Step 4: sequencer, journal, replay
 - [x] Wire `Broker` through the `Sequencer`; store `orders.sequence`; journal at `data/journal.bin`
 - [x] Replay at startup, then reconcile the database with the engine (`Replay`, `Reconciler`)
 - [x] Trade ids always start at 1, since replay rebuilds every trade (`MatchingEngine` has no `firstTradeId`)
+
+Step 5: Spring Boot REST API
+
+- [x] Spring Boot 4.2.1 in the broker build (starters: webmvc, jdbc, flyway; Flyway 12.11 from Boot's BOM)
+- [x] `MiniBrokerApplication` and `BrokerConfiguration`: Spring creates the beans `Main` built by hand; startup recovery before the port opens
+- [ ] REST endpoints: accounts, deposits, place and cancel orders, account view (cash, positions, orders), order book
+- [ ] Errors to HTTP: `IllegalArgumentException` to 400, `IllegalStateException` to 500, one `@RestControllerAdvice`
+- [ ] API tests with MockMvc against Testcontainers Postgres
 
 Later
 
