@@ -59,7 +59,32 @@ public class Broker {
         this.sequencer = sequencer;
     }
 
-    long createAccount(AccountType type, String label) throws SQLException {
+    // New instruments start out ACTIVE. tickSize is in öre, lotSize in shares. A
+    // duplicate symbol is rejected by the primary key.
+    public void createInstrument(String symbol, String name, long tickSize, long lotSize) throws SQLException {
+        if (symbol == null || symbol.isBlank()) {
+            throw new IllegalArgumentException("Symbol must not be blank");
+        }
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Name must not be blank");
+        }
+        if (tickSize <= 0) {
+            throw new IllegalArgumentException("Tick size must be positive, was " + tickSize);
+        }
+        if (lotSize <= 0) {
+            throw new IllegalArgumentException("Lot size must be positive, was " + lotSize);
+        }
+
+        try (Connection conn = dataSource.getConnection()) {
+            instrumentRepository.insertInstrument(conn, symbol, name, tickSize, lotSize);
+        }
+    }
+
+    public long createAccount(AccountType type, String label) throws SQLException {
+        if (type == null) {
+            throw new IllegalArgumentException("Account type must not be null");
+        }
+
         try (Connection conn = dataSource.getConnection()) {
             return accountRepository.insertAccount(conn, type, label);
         }
@@ -67,7 +92,7 @@ public class Broker {
 
     // Credits a bank payment from EXTERNAL to the customer. externalReference is the
     // bank's payment id and can only be booked once. Returns the ledger transaction id.
-    long deposit(long accountId, long amount, String externalReference) throws SQLException {
+    public long deposit(long accountId, long amount, String externalReference) throws SQLException {
         if (amount <= 0) {
             throw new IllegalArgumentException("Deposit amount must be positive, was " + amount);
         }
@@ -102,8 +127,8 @@ public class Broker {
     // Books shares arriving via Euroclear from EXTERNAL to the customer. cost is the
     // total cost basis in öre, carried over for tax. externalReference is the transfer
     // id and can only be booked once. Returns the ledger transaction id.
-    long transferSecuritiesIn(long accountId, String symbol, long quantity, long cost, String externalReference)
-            throws SQLException {
+    public long transferSecuritiesIn(long accountId, String symbol, long quantity, long cost,
+            String externalReference) throws SQLException {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Quantity must be positive, was " + quantity);
         }
@@ -143,7 +168,7 @@ public class Broker {
 
     // Validates, reserves and stores the order, matches it, then books the trades.
     // Returns the order id.
-    long placeOrder(OrderRequest request) throws SQLException, IOException {
+    public long placeOrder(OrderRequest request) throws SQLException, IOException {
         OrderRow orderRow;
 
         // Validate, reserve and store in one transaction, so an order never exists
@@ -367,7 +392,7 @@ public class Broker {
         orderRepository.fill(conn, trade.sellOrderId(), quantity);
     }
 
-    void cancelOrder(long accountId, long orderId) throws SQLException, IOException {
+    public void cancelOrder(long accountId, long orderId) throws SQLException, IOException {
         OrderRow orderRow;
         try (Connection conn = dataSource.getConnection()) {
             orderRow = orderRepository.findById(conn, orderId)

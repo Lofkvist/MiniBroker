@@ -7,7 +7,7 @@ A small stock broker and exchange, built to learn Java and finance.
 - Java 21, Gradle multi-module (Kotlin DSL)
 - `engine`: matching engine, journal and sequencer. Pure Java, no runtime dependencies.
 - `broker`: accounts, risk checks, double-entry ledger. A Spring Boot 4.2 application (`MiniBrokerApplication`); PostgreSQL via plain JDBC, Flyway migrations run by Spring Boot at startup.
-- Tests: JUnit, Testcontainers (needs Docker running) for the broker; `@SpringBootTest` for tests that start the whole application.
+- Tests: JUnit, Testcontainers (needs Docker running) for the broker. `@SpringBootTest` tests import `TestcontainersConfiguration` (database and journal) and share one cached application context; API tests add `@AutoConfigureMockMvc`.
 
 ## Commands
 
@@ -31,6 +31,7 @@ Errors
 - `IllegalStateException`: a broken invariant or a bug (a row that must exist is missing, a stopped sequencer).
 - `IOException`: journal I/O. A failed append stops the sequencer until restart.
 - `SQLException`: let it propagate; CHECK and UNIQUE constraints are part of the validation.
+- Over HTTP (`ApiExceptionHandler`, RFC 9457 problem details): `IllegalArgumentException` is 400 with its message; a unique violation is 409 and other constraint violations 400, with fixed texts; `IOException` is 503; `IllegalStateException` and other database errors are 500 with a fixed text, logged in full.
 - Messages: sentence case, no trailing period, include the offending value. Patterns:
   - Lookup: `No order with id 7`, `No instrument with symbol VOLV-B`
   - Rule: `Quantity must be positive, was 0`, `Cost must not be negative, was -5`
@@ -46,6 +47,8 @@ Comments
 Code
 - SQL lives in repositories; `Broker` and `Reconciler` own connections and transactions.
 - Beans are declared explicitly with `@Bean` methods in `BrokerConfiguration`, not by annotating classes for scanning. Startup recovery (replay, then reconcile) runs while the beans are created, so it finishes before the HTTP port opens.
+- The exception: controllers (`@RestController`) and `ApiExceptionHandler` (`@RestControllerAdvice`) in `broker.api` are found by component scanning. Controllers only translate HTTP to `Broker` calls; validation and rules stay in `Broker`.
+- JSON request and response types are small records nested in their controller, so the HTTP format does not depend on internal classes. Money in JSON is öre, as everywhere.
 - Library versions come from Spring Boot's BOM; declare dependencies without a version unless Boot does not manage them.
 - Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
 - A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
@@ -75,9 +78,12 @@ Step 5: Spring Boot REST API
 
 - [x] Spring Boot 4.2.1 in the broker build (starters: webmvc, jdbc, flyway; Flyway 12.11 from Boot's BOM)
 - [x] `MiniBrokerApplication` and `BrokerConfiguration`: Spring creates the beans `Main` built by hand; startup recovery before the port opens
-- [ ] REST endpoints: accounts, deposits, place and cancel orders, account view (cash, positions, orders), order book
-- [ ] Errors to HTTP: `IllegalArgumentException` to 400, `IllegalStateException` to 500, one `@RestControllerAdvice`
-- [ ] API tests with MockMvc against Testcontainers Postgres
+- [x] Endpoints, part 1: `POST /instruments`, `POST /accounts`, `POST /accounts/{id}/deposits`, `POST /accounts/{id}/transfers-in`
+- [ ] Endpoints, part 2: `POST /accounts/{id}/orders`, `DELETE /accounts/{id}/orders/{orderId}`
+- [ ] Endpoints, part 3: `GET /accounts/{id}` (cash, positions), `GET /accounts/{id}/orders`
+- [ ] Endpoints, part 4: `GET /instruments/{symbol}/book`
+- [x] Errors to HTTP: `ApiExceptionHandler`, problem details
+- [ ] API tests with MockMvc for every endpoint (done for part 1)
 
 Later
 
