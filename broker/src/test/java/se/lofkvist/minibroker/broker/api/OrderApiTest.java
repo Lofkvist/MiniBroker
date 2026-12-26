@@ -33,7 +33,7 @@ import se.lofkvist.minibroker.broker.repository.OrderRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
 import se.lofkvist.minibroker.engine.OrderStatus;
 
-// Placing, cancelling and listing orders through MockMvc. Shares the application context, and so
+// Placing, cancelling, listing and reading orders through MockMvc. Shares the application context, and so
 // the database and the matching engine, with the other API tests; each test uses its own
 // accounts, instruments and client order ids, so no two tests meet in a book.
 @SpringBootTest
@@ -265,6 +265,53 @@ class OrderApiTest {
         get("/accounts/999999/orders")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+    }
+
+    // ---- Reading one order ------------------------------------------------------
+
+    @Test
+    void locationOfPlacedOrderReturnsIt() throws Exception {
+        long accountId = createCustomerWithCash(100_000);
+        String symbol = createInstrument();
+        MvcResult placed = placeOrder(accountId, symbol, "BUY", "LIMIT", "100", 10)
+                .andExpect(status().isCreated())
+                .andReturn();
+        long orderId = ((Number) JsonPath.read(placed.getResponse().getContentAsString(), "$.orderId"))
+                .longValue();
+
+        get(placed.getResponse().getHeader("Location"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderId").value(orderId))
+                .andExpect(jsonPath("$.symbol").value(symbol))
+                .andExpect(jsonPath("$.side").value("BUY"))
+                .andExpect(jsonPath("$.orderType").value("LIMIT"))
+                .andExpect(jsonPath("$.price").value(100))
+                .andExpect(jsonPath("$.quantity").value(10))
+                .andExpect(jsonPath("$.remaining").value(10))
+                .andExpect(jsonPath("$.status").value("NEW"))
+                .andExpect(jsonPath("$.createdAt").isString())
+                .andExpect(jsonPath("$.sequence").doesNotExist());
+    }
+
+    @Test
+    void readingAnotherAccountsOrderReturns400LikeAMissingOrder() throws Exception {
+        long owner = createCustomerWithCash(100_000);
+        long other = createCustomer();
+        String symbol = createInstrument();
+        long orderId = orderId(placeOrder(owner, symbol, "BUY", "LIMIT", "100", 10));
+
+        get("/accounts/" + other + "/orders/" + orderId)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No order with id " + orderId));
+    }
+
+    @Test
+    void readingUnknownOrderReturns400() throws Exception {
+        long accountId = createCustomer();
+
+        get("/accounts/" + accountId + "/orders/999999")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No order with id 999999"));
     }
 
     // ---- Helpers ----------------------------------------------------------------

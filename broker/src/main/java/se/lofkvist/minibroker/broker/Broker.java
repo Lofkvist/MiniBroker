@@ -11,6 +11,7 @@ import se.lofkvist.minibroker.broker.domain.Account;
 import se.lofkvist.minibroker.broker.domain.AccountType;
 import se.lofkvist.minibroker.broker.domain.AccountView;
 import se.lofkvist.minibroker.broker.domain.Instrument;
+
 import se.lofkvist.minibroker.broker.domain.InstrumentStatus;
 import se.lofkvist.minibroker.broker.domain.OrderRequest;
 import se.lofkvist.minibroker.broker.domain.OrderRow;
@@ -467,6 +468,25 @@ public class Broker {
             accountRepository.findById(conn, accountId)
                     .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
             return orderRepository.findByAccountId(conn, accountId);
+        }
+    }
+
+    public OrderRow getOrder(long accountId, long orderId) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            OrderRow orderRow = orderRepository.findById(conn, orderId)
+                    .orElseThrow(() -> new IllegalArgumentException("No order with id " + orderId));
+            // Same message as a missing order, so order ids of other accounts are not revealed.
+            if (orderRow.accountId() != accountId) {
+                throw new IllegalArgumentException("No order with id " + orderId);
+            }
+            return orderRow;
+        }
+    }
+
+    public Instrument getInstrument(String symbol) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            return instrumentRepository.findById(conn, symbol)
+                    .orElseThrow(() -> new IllegalArgumentException("No instrument with symbol " + symbol));
         }
     }
 }

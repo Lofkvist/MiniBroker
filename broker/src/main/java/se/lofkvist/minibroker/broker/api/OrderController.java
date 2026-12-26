@@ -14,16 +14,19 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import se.lofkvist.minibroker.broker.Broker;
 import se.lofkvist.minibroker.broker.domain.OrderRequest;
+import se.lofkvist.minibroker.broker.domain.OrderRow;
 import se.lofkvist.minibroker.engine.OrderStatus;
 import se.lofkvist.minibroker.engine.OrderType;
 import se.lofkvist.minibroker.engine.Side;
 
-// Placing, cancelling and listing a customer's orders. The account comes from the path, never the body.
+// Placing, cancelling, listing and reading a customer's orders. The account comes from the path,
+// never the body.
 @RestController
 @RequestMapping("/accounts/{accountId}/orders")
 class OrderController {
@@ -62,13 +65,20 @@ class OrderController {
         broker.cancelOrder(accountId, orderId);
     }
 
+    @GetMapping("/{orderId}")
+    OrderResponse getOrder(@PathVariable long accountId, @PathVariable long orderId) throws SQLException {
+        return toResponse(broker.getOrder(accountId, orderId));
+    }
+
     // Oldest first.
     @GetMapping
     List<OrderResponse> getOrders(@PathVariable long accountId) throws SQLException {
-        return broker.getOrders(accountId).stream()
-                .map(order -> new OrderResponse(order.orderId(), order.clientOrderId(), order.symbol(),
-                        order.side(), order.orderType(), order.price(), order.quantity(), order.remaining(),
-                        order.status(), order.createdAt()))
-                .toList();
+        return broker.getOrders(accountId).stream().map(OrderController::toResponse).toList();
+    }
+
+    private static OrderResponse toResponse(OrderRow order) {
+        return new OrderResponse(order.orderId(), order.clientOrderId(), order.symbol(), order.side(),
+                order.orderType(), order.price(), order.quantity(), order.remaining(), order.status(),
+                order.createdAt());
     }
 }

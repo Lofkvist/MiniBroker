@@ -1,5 +1,6 @@
 package se.lofkvist.minibroker.broker.api;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -17,7 +18,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import se.lofkvist.minibroker.broker.TestcontainersConfiguration;
 
-// POST /instruments through MockMvc: the full application, with requests handed to the
+// Creating and reading instruments through MockMvc: the full application, with requests handed to the
 // controllers in memory instead of over a network socket. Shares the application context,
 // and so the database, with the other API tests; each test uses a fresh symbol.
 @SpringBootTest
@@ -64,6 +65,29 @@ class InstrumentApiTest {
         mockMvc.perform(post("/instruments").contentType(MediaType.APPLICATION_JSON).content("{\"symbol\": "))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    // ---- Reading an instrument --------------------------------------------------
+
+    @Test
+    void locationOfCreatedInstrumentReturnsIt() throws Exception {
+        String symbol = symbol();
+        String location = create(symbol, 5, 10).andReturn().getResponse().getHeader("Location");
+
+        mockMvc.perform(get(location))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.symbol").value(symbol))
+                .andExpect(jsonPath("$.name").value("Test instrument"))
+                .andExpect(jsonPath("$.tickSize").value(5))
+                .andExpect(jsonPath("$.lotSize").value(10))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    @Test
+    void readingUnknownInstrumentReturns400() throws Exception {
+        mockMvc.perform(get("/instruments/NO-SUCH"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No instrument with symbol NO-SUCH"));
     }
 
     // ---- Helpers ----------------------------------------------------------------
