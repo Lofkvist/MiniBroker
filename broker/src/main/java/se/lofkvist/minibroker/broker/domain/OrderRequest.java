@@ -1,7 +1,5 @@
 package se.lofkvist.minibroker.broker.domain;
 
-import java.util.Objects;
-
 import se.lofkvist.minibroker.engine.OrderType;
 import se.lofkvist.minibroker.engine.Side;
 
@@ -16,10 +14,19 @@ public record OrderRequest(long accountId,
 
     // Checks that need the database are done in Broker.placeOrder.
     public OrderRequest {
-        Objects.requireNonNull(clientOrderId, "Client order id must not be null");
-        Objects.requireNonNull(symbol, "Symbol must not be null");
-        Objects.requireNonNull(side, "Side must not be null");
-        Objects.requireNonNull(orderType, "Order type must not be null");
+        // IllegalArgumentException, not NullPointerException: a missing field is the caller's mistake.
+        if (clientOrderId == null) {
+            throw new IllegalArgumentException("Client order id must not be null");
+        }
+        if (symbol == null) {
+            throw new IllegalArgumentException("Symbol must not be null");
+        }
+        if (side == null) {
+            throw new IllegalArgumentException("Side must not be null");
+        }
+        if (orderType == null) {
+            throw new IllegalArgumentException("Order type must not be null");
+        }
 
         if (clientOrderId.isBlank()) {
             throw new IllegalArgumentException("Client order id must not be blank");

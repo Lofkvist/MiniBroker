@@ -79,11 +79,11 @@ Step 5: Spring Boot REST API
 - [x] Spring Boot 4.2.1 in the broker build (starters: webmvc, jdbc, flyway; Flyway 12.11 from Boot's BOM)
 - [x] `MiniBrokerApplication` and `BrokerConfiguration`: Spring creates the beans `Main` built by hand; startup recovery before the port opens
 - [x] Endpoints, part 1: `POST /instruments`, `POST /accounts`, `POST /accounts/{id}/deposits`, `POST /accounts/{id}/transfers-in`
-- [ ] Endpoints, part 2: `POST /accounts/{id}/orders`, `DELETE /accounts/{id}/orders/{orderId}`
+- [x] Endpoints, part 2: `POST /accounts/{id}/orders`, `DELETE /accounts/{id}/orders/{orderId}`
 - [ ] Endpoints, part 3: `GET /accounts/{id}` (cash, positions), `GET /accounts/{id}/orders`
 - [ ] Endpoints, part 4: `GET /instruments/{symbol}/book`
 - [x] Errors to HTTP: `ApiExceptionHandler`, problem details
-- [ ] API tests with MockMvc for every endpoint (done for part 1)
+- [ ] API tests with MockMvc for every endpoint (done for parts 1 and 2)
 
 Later
 
