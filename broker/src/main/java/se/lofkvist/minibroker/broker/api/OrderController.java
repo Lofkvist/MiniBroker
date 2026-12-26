@@ -3,10 +3,13 @@ package se.lofkvist.minibroker.broker.api;
 import java.io.IOException;
 import java.net.URI;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -16,10 +19,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import se.lofkvist.minibroker.broker.Broker;
 import se.lofkvist.minibroker.broker.domain.OrderRequest;
+import se.lofkvist.minibroker.engine.OrderStatus;
 import se.lofkvist.minibroker.engine.OrderType;
 import se.lofkvist.minibroker.engine.Side;
 
-// Placing and cancelling a customer's orders. The account comes from the path, never the body.
+// Placing, cancelling and listing a customer's orders. The account comes from the path, never the body.
 @RestController
 @RequestMapping("/accounts/{accountId}/orders")
 class OrderController {
@@ -38,6 +42,11 @@ class OrderController {
     record OrderCreated(long orderId) {
     }
 
+    // price is in öre and null for MARKET orders. remaining is what is still open to trade.
+    record OrderResponse(long orderId, String clientOrderId, String symbol, Side side, OrderType orderType,
+            Long price, long quantity, long remaining, OrderStatus status, Instant createdAt) {
+    }
+
     @PostMapping
     ResponseEntity<OrderCreated> placeOrder(@PathVariable long accountId, @RequestBody PlaceOrderRequest request)
             throws SQLException, IOException {
@@ -51,5 +60,15 @@ class OrderController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void cancelOrder(@PathVariable long accountId, @PathVariable long orderId) throws SQLException, IOException {
         broker.cancelOrder(accountId, orderId);
+    }
+
+    // Oldest first.
+    @GetMapping
+    List<OrderResponse> getOrders(@PathVariable long accountId) throws SQLException {
+        return broker.getOrders(accountId).stream()
+                .map(order -> new OrderResponse(order.orderId(), order.clientOrderId(), order.symbol(),
+                        order.side(), order.orderType(), order.price(), order.quantity(), order.remaining(),
+                        order.status(), order.createdAt()))
+                .toList();
     }
 }

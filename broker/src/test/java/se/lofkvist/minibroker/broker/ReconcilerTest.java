@@ -376,7 +376,7 @@ class ReconcilerTest {
 
     private static Position position(long accountId, String symbol) throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
-            return positionRepository.findByAccountAndSymbol(conn, accountId, symbol).orElseThrow();
+            return positionRepository.findByAccountIdAndSymbol(conn, accountId, symbol).orElseThrow();
         }
     }
 
@@ -403,7 +403,7 @@ class ReconcilerTest {
         try (Connection conn = dataSource.getConnection()) {
             for (long accountId : accountIds) {
                 state.add(accountRepository.findById(conn, accountId).orElseThrow());
-                Optional<Position> position = positionRepository.findByAccountAndSymbol(conn, accountId, symbol);
+                Optional<Position> position = positionRepository.findByAccountIdAndSymbol(conn, accountId, symbol);
                 state.add(position);
                 try (PreparedStatement ps = conn.prepareStatement(
                         "SELECT order_id FROM orders WHERE account_id = ? ORDER BY order_id")) {

@@ -3,11 +3,13 @@ package se.lofkvist.minibroker.broker;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
 
 import javax.sql.DataSource;
 
 import se.lofkvist.minibroker.broker.domain.Account;
 import se.lofkvist.minibroker.broker.domain.AccountType;
+import se.lofkvist.minibroker.broker.domain.AccountView;
 import se.lofkvist.minibroker.broker.domain.Instrument;
 import se.lofkvist.minibroker.broker.domain.InstrumentStatus;
 import se.lofkvist.minibroker.broker.domain.OrderRequest;
@@ -216,7 +218,7 @@ public class Broker {
                     accountRepository.adjustReservedCash(conn, request.accountId(), toReserve);
                 } else {
                     Position position = positionRepository
-                            .findByAccountAndSymbol(conn, request.accountId(), request.symbol())
+                            .findByAccountIdAndSymbol(conn, request.accountId(), request.symbol())
                             .orElseThrow(() -> new IllegalArgumentException(
                                     "Account " + request.accountId() + " holds no " + request.symbol()));
 
@@ -440,5 +442,31 @@ public class Broker {
         }
 
         orderRepository.updateStatus(conn, orderRow.orderId(), OrderStatus.CANCELLED);
+    }
+
+    // One snapshot, so cash and positions never show half of a trade.
+    public AccountView getAccount(long accountId) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            conn.setAutoCommit(false);
+            try {
+                Account account = accountRepository.findById(conn, accountId)
+                        .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
+                List<Position> positions = positionRepository.findByAccountId(conn, accountId);
+                conn.commit();
+                return new AccountView(account, positions);
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
+    }
+
+    public List<OrderRow> getOrders(long accountId) throws SQLException {
+        try (Connection conn = dataSource.getConnection()) {
+            accountRepository.findById(conn, accountId)
+                    .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
+            return orderRepository.findByAccountId(conn, accountId);
+        }
     }
 }

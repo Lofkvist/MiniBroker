@@ -29,7 +29,7 @@ import se.lofkvist.minibroker.broker.domain.Position;
 import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
 
-// POST /accounts, deposits and securities transfers in, through MockMvc. Shares the
+// Creating and reading accounts, deposits and securities transfers in, through MockMvc. Shares the
 // application context, and so the database, with the other API tests; each test uses
 // its own accounts, symbols and external references.
 @SpringBootTest
@@ -158,7 +158,67 @@ class AccountApiTest {
                 .andExpect(jsonPath("$.detail").value("No instrument with symbol NO-SUCH"));
     }
 
+    // ---- Reading an account -----------------------------------------------------
+
+    @Test
+    void accountShowsCashReservationsAndPositions() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        post("/accounts/" + accountId + "/deposits", """
+                {"amount": 100000, "externalReference": "%s"}
+                """.formatted(reference())).andExpect(status().isCreated());
+        post("/accounts/" + accountId + "/transfers-in", """
+                {"symbol": "%s", "quantity": 10, "cost": 5000, "externalReference": "%s"}
+                """.formatted(symbol, reference())).andExpect(status().isCreated());
+        // A SELL of 4 at 100 and a BUY of 10 at 90: they do not cross, so both stay open.
+        placeOrder(accountId, symbol, "SELL", "100", 4);
+        placeOrder(accountId, symbol, "BUY", "90", 10);
+
+        get("/accounts/" + accountId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountId").value(accountId))
+                .andExpect(jsonPath("$.type").value("CUSTOMER"))
+                .andExpect(jsonPath("$.label").value("Customer"))
+                .andExpect(jsonPath("$.cash").value(100_000))
+                .andExpect(jsonPath("$.reservedCash").value(900)) // 10 shares at 90 öre
+                .andExpect(jsonPath("$.spendableCash").value(99_100))
+                .andExpect(jsonPath("$.positions.length()").value(1))
+                .andExpect(jsonPath("$.positions[0].symbol").value(symbol))
+                .andExpect(jsonPath("$.positions[0].quantity").value(10))
+                .andExpect(jsonPath("$.positions[0].reservedQuantity").value(4))
+                .andExpect(jsonPath("$.positions[0].costBasis").value(5_000));
+    }
+
+    @Test
+    void newAccountHasNoCashAndNoPositions() throws Exception {
+        long accountId = createCustomer();
+
+        get("/accounts/" + accountId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cash").value(0))
+                .andExpect(jsonPath("$.positions").isEmpty());
+    }
+
+    @Test
+    void readingUnknownAccountReturns400() throws Exception {
+        get("/accounts/999999")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+    }
+
     // ---- Helpers ----------------------------------------------------------------
+
+    private ResultActions get(String path) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.get(path));
+    }
+
+    private void placeOrder(long accountId, String symbol, String side, String price, long quantity)
+            throws Exception {
+        post("/accounts/" + accountId + "/orders", """
+                {"clientOrderId": "%s", "symbol": "%s", "side": "%s", "orderType": "LIMIT",
+                 "price": %s, "quantity": %d}
+                """.formatted(reference(), symbol, side, price, quantity)).andExpect(status().isCreated());
+    }
 
     private ResultActions post(String path, String json) throws Exception {
         return mockMvc.perform(MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json));
@@ -191,7 +251,7 @@ class AccountApiTest {
 
     private Position position(long accountId, String symbol) throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
-            return new PositionRepository().findByAccountAndSymbol(conn, accountId, symbol).orElseThrow();
+            return new PositionRepository().findByAccountIdAndSymbol(conn, accountId, symbol).orElseThrow();
         }
     }
 }

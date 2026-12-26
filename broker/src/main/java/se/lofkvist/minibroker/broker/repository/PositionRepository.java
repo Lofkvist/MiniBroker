@@ -4,6 +4,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import se.lofkvist.minibroker.broker.domain.Position;
@@ -11,7 +13,7 @@ import se.lofkvist.minibroker.broker.domain.Position;
 // The EXTERNAL account has no positions; its share balance is in the ledger.
 public class PositionRepository {
 
-    public Optional<Position> findByAccountAndSymbol(Connection conn, long accountId, String symbol)
+    public Optional<Position> findByAccountIdAndSymbol(Connection conn, long accountId, String symbol)
             throws SQLException {
         String sql = "SELECT position_id, account_id, symbol, quantity, cost_basis, reserved_quantity "
                 + "FROM positions WHERE account_id = ? AND symbol = ?";
@@ -24,17 +26,26 @@ public class PositionRepository {
                 if (!rs.next()) {
                     return Optional.empty();
                 }
+                return Optional.of(toPosition(rs));
+            }
+        }
+    }
 
-                long id = rs.getLong("position_id");
-                long returnedAccountId = rs.getLong("account_id");
-                String returnedSymbol = rs.getString("symbol");
-                long quantity = rs.getLong("quantity");
-                long costBasis = rs.getLong("cost_basis");
-                long reservedQuantity = rs.getLong("reserved_quantity");
+    // Every position of the account by symbol, including those sold down to zero; empty if
+    // it has none or does not exist.
+    public List<Position> findByAccountId(Connection conn, long accountId) throws SQLException {
+        String sql = "SELECT position_id, account_id, symbol, quantity, cost_basis, reserved_quantity "
+                + "FROM positions WHERE account_id = ? ORDER BY symbol";
 
-                Position position = new Position(id, returnedAccountId, returnedSymbol, quantity,
-                        costBasis, reservedQuantity);
-                return Optional.of(position);
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, accountId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Position> positions = new ArrayList<>();
+                while (rs.next()) {
+                    positions.add(toPosition(rs));
+                }
+                return positions;
             }
         }
     }
@@ -96,5 +107,15 @@ public class PositionRepository {
                 throw new IllegalStateException("Account " + accountId + " has no position in " + symbol);
             }
         }
+    }
+
+    private static Position toPosition(ResultSet rs) throws SQLException {
+        return new Position(
+                rs.getLong("position_id"),
+                rs.getLong("account_id"),
+                rs.getString("symbol"),
+                rs.getLong("quantity"),
+                rs.getLong("cost_basis"),
+                rs.getLong("reserved_quantity"));
     }
 }

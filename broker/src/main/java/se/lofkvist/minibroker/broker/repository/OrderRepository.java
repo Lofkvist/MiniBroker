@@ -73,6 +73,25 @@ public class OrderRepository {
         }
     }
 
+    // Every order of the account, oldest first; empty if it has none or does not exist.
+    public List<OrderRow> findByAccountId(Connection conn, long accountId) throws SQLException {
+        String sql = "SELECT order_id, account_id, client_order_id, symbol, side, order_type, "
+                + "price, quantity, remaining, sequence, status, created_at "
+                + "FROM orders WHERE account_id = ? ORDER BY order_id";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, accountId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                List<OrderRow> orders = new ArrayList<>();
+                while (rs.next()) {
+                    orders.add(toOrderRow(rs));
+                }
+                return orders;
+            }
+        }
+    }
+
     // Absolute values are safe: the engine is the only authority on an order's state.
     public void updateRemainingAndStatus(Connection conn, long orderId, long remaining, OrderStatus status)
             throws SQLException {

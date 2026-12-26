@@ -458,7 +458,7 @@ class BrokerTest {
 
     private static Position readPosition(long accountId, String symbol) throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
-            return new PositionRepository().findByAccountAndSymbol(conn, accountId, symbol).orElseThrow();
+            return new PositionRepository().findByAccountIdAndSymbol(conn, accountId, symbol).orElseThrow();
         }
     }
 

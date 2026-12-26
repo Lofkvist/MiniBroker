@@ -2,9 +2,11 @@ package se.lofkvist.minibroker.broker.api;
 
 import java.net.URI;
 import java.sql.SQLException;
+import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,10 +15,13 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import se.lofkvist.minibroker.broker.Broker;
+import se.lofkvist.minibroker.broker.domain.Account;
 import se.lofkvist.minibroker.broker.domain.AccountType;
+import se.lofkvist.minibroker.broker.domain.AccountView;
 
-// Accounts and what arrives into them from outside: bank deposits and securities
-// transfers. The account id in the path is trusted; there is no authentication yet.
+// Accounts, their cash and positions, and what arrives into them from outside: bank
+// deposits and securities transfers. The account id in the path is trusted; there is no
+// authentication yet.
 @RestController
 @RequestMapping("/accounts")
 class AccountController {
@@ -44,10 +49,32 @@ class AccountController {
     record LedgerTransactionCreated(long transactionId) {
     }
 
+    // costBasis is the total cost of the held shares in öre. reservedQuantity is held by
+    // open SELL orders.
+    record PositionResponse(String symbol, long quantity, long reservedQuantity, long costBasis) {
+    }
+
+    // Money in öre. spendableCash is cash not reserved by open BUY orders.
+    record AccountResponse(long accountId, AccountType type, String label, long cash, long reservedCash,
+            long spendableCash, List<PositionResponse> positions) {
+    }
+
     @PostMapping
     ResponseEntity<AccountCreated> create(@RequestBody CreateAccountRequest request) throws SQLException {
         long accountId = broker.createAccount(request.type(), request.label());
         return ResponseEntity.created(URI.create("/accounts/" + accountId)).body(new AccountCreated(accountId));
+    }
+
+    @GetMapping("/{accountId}")
+    AccountResponse getAccount(@PathVariable long accountId) throws SQLException {
+        AccountView view = broker.getAccount(accountId);
+        Account account = view.account();
+        List<PositionResponse> positions = view.positions().stream()
+                .map(position -> new PositionResponse(position.symbol(), position.quantity(),
+                        position.reservedQuantity(), position.costBasis()))
+                .toList();
+        return new AccountResponse(account.accountId(), account.accountType(), account.label(), account.cash(),
+                account.reservedCash(), account.spendableCash(), positions);
     }
 
     @PostMapping("/{accountId}/deposits")

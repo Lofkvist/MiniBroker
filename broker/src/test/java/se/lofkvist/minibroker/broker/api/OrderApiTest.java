@@ -33,7 +33,7 @@ import se.lofkvist.minibroker.broker.repository.OrderRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
 import se.lofkvist.minibroker.engine.OrderStatus;
 
-// Placing and cancelling orders through MockMvc. Shares the application context, and so
+// Placing, cancelling and listing orders through MockMvc. Shares the application context, and so
 // the database and the matching engine, with the other API tests; each test uses its own
 // accounts, instruments and client order ids, so no two tests meet in a book.
 @SpringBootTest
@@ -203,7 +203,75 @@ class OrderApiTest {
                         "Only NEW or PARTIALLY_FILLED orders can be cancelled, order " + orderId + " is CANCELLED"));
     }
 
+    // ---- Listing orders ---------------------------------------------------------
+
+    @Test
+    void ordersAreListedOldestFirstWithTheirState() throws Exception {
+        long accountId = createCustomerWithCash(100_000);
+        String symbol = createInstrument();
+        long firstId = orderId(placeOrder(accountId, symbol, "BUY", "LIMIT", "100", 10));
+        long secondId = orderId(placeOrder(accountId, symbol, "BUY", "LIMIT", "90", 5));
+        delete("/accounts/" + accountId + "/orders/" + firstId).andExpect(status().isNoContent());
+
+        get("/accounts/" + accountId + "/orders")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].orderId").value(firstId))
+                .andExpect(jsonPath("$[0].status").value("CANCELLED"))
+                .andExpect(jsonPath("$[1].orderId").value(secondId))
+                .andExpect(jsonPath("$[1].symbol").value(symbol))
+                .andExpect(jsonPath("$[1].side").value("BUY"))
+                .andExpect(jsonPath("$[1].orderType").value("LIMIT"))
+                .andExpect(jsonPath("$[1].price").value(90))
+                .andExpect(jsonPath("$[1].quantity").value(5))
+                .andExpect(jsonPath("$[1].remaining").value(5))
+                .andExpect(jsonPath("$[1].status").value("NEW"))
+                .andExpect(jsonPath("$[1].createdAt").isString())
+                .andExpect(jsonPath("$[1].sequence").doesNotExist())
+                .andExpect(jsonPath("$[1].accountId").doesNotExist());
+    }
+
+    @Test
+    void filledOrderIsListedWithNothingRemaining() throws Exception {
+        String symbol = createInstrument();
+        long seller = createCustomer();
+        transferIn(seller, symbol, 10);
+        long buyer = createCustomerWithCash(100_000);
+        orderId(placeOrder(seller, symbol, "SELL", "LIMIT", "100", 10));
+        long buyId = orderId(placeOrder(buyer, symbol, "BUY", "LIMIT", "100", 4));
+
+        get("/accounts/" + buyer + "/orders")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].orderId").value(buyId))
+                .andExpect(jsonPath("$[0].status").value("FILLED"))
+                .andExpect(jsonPath("$[0].remaining").value(0));
+        get("/accounts/" + seller + "/orders")
+                .andExpect(jsonPath("$[0].status").value("PARTIALLY_FILLED"))
+                .andExpect(jsonPath("$[0].remaining").value(6));
+    }
+
+    @Test
+    void accountWithoutOrdersListsNone() throws Exception {
+        long accountId = createCustomer();
+
+        get("/accounts/" + accountId + "/orders")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void listingOrdersOfUnknownAccountReturns400() throws Exception {
+        get("/accounts/999999/orders")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+    }
+
     // ---- Helpers ----------------------------------------------------------------
+
+    private ResultActions get(String path) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.get(path));
+    }
 
     private ResultActions post(String path, String json) throws Exception {
         return mockMvc.perform(MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json));
@@ -282,7 +350,7 @@ class OrderApiTest {
 
     private Position position(long accountId, String symbol) throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
-            return new PositionRepository().findByAccountAndSymbol(conn, accountId, symbol).orElseThrow();
+            return new PositionRepository().findByAccountIdAndSymbol(conn, accountId, symbol).orElseThrow();
         }
     }
 }

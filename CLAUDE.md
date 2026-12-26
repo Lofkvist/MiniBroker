@@ -80,10 +80,10 @@ Step 5: Spring Boot REST API
 - [x] `MiniBrokerApplication` and `BrokerConfiguration`: Spring creates the beans `Main` built by hand; startup recovery before the port opens
 - [x] Endpoints, part 1: `POST /instruments`, `POST /accounts`, `POST /accounts/{id}/deposits`, `POST /accounts/{id}/transfers-in`
 - [x] Endpoints, part 2: `POST /accounts/{id}/orders`, `DELETE /accounts/{id}/orders/{orderId}`
-- [ ] Endpoints, part 3: `GET /accounts/{id}` (cash, positions), `GET /accounts/{id}/orders`
+- [x] Endpoints, part 3: `GET /accounts/{id}` (cash, positions), `GET /accounts/{id}/orders`
 - [ ] Endpoints, part 4: `GET /instruments/{symbol}/book`
 - [x] Errors to HTTP: `ApiExceptionHandler`, problem details
-- [ ] API tests with MockMvc for every endpoint (done for parts 1 and 2)
+- [ ] API tests with MockMvc for every endpoint (done for parts 1 to 3)
 
 Later
 
