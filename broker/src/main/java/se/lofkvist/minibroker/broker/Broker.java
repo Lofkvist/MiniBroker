@@ -24,6 +24,7 @@ import se.lofkvist.minibroker.broker.repository.PositionRepository;
 import se.lofkvist.minibroker.broker.repository.TradeRepository;
 import se.lofkvist.minibroker.engine.MatchingEngine;
 import se.lofkvist.minibroker.engine.Order;
+import se.lofkvist.minibroker.engine.OrderBook.BookSnapshot;
 import se.lofkvist.minibroker.engine.OrderStatus;
 import se.lofkvist.minibroker.engine.OrderType;
 import se.lofkvist.minibroker.engine.Sequencer;
@@ -488,5 +489,11 @@ public class Broker {
             return instrumentRepository.findById(conn, symbol)
                     .orElseThrow(() -> new IllegalArgumentException("No instrument with symbol " + symbol));
         }
+    }
+
+    public BookSnapshot getBook(String symbol) throws SQLException {
+        // The engine cannot tell an unknown symbol from an empty book.
+        getInstrument(symbol);
+        return matchingEngine.snapshot(symbol);
     }
 }

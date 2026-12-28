@@ -25,6 +25,14 @@ public class OrderBook {
     // Assigned by the engine rather than the database, so replay reproduces the same ids.
     private final LongSupplier tradeIds;
 
+    // The open quantity per price level, best price first on both sides.
+    public record BookSnapshot(String symbol, List<PriceLevel> bids, List<PriceLevel> asks) {
+    }
+
+    // quantity is the sum of the remaining quantity of the orders resting at price.
+    public record PriceLevel(long price, long quantity) {
+    }
+
     public OrderBook(String symbol, LongSupplier tradeIds) {
         this.symbol = symbol;
         this.tradeIds = tradeIds;
@@ -33,6 +41,10 @@ public class OrderBook {
     // Stand-alone book with its own trade ids starting at 1.
     public OrderBook(String symbol) {
         this(symbol, new AtomicLong(1)::getAndIncrement);
+    }
+
+    private String symbol() {
+        return this.symbol;
     }
 
     // Null if there are no bids.
@@ -187,5 +199,22 @@ public class OrderBook {
         order.cancel();
 
         return OptionalLong.of(order.remaining());
+    }
+
+    // A copy: later matching does not change it.
+    public BookSnapshot snapshot() {
+        return new BookSnapshot(symbol(), levels(bids), levels(asks));
+    }
+
+    private static List<PriceLevel> levels(TreeMap<Long, ArrayDeque<Order>> side) {
+        List<PriceLevel> levels = new ArrayList<>();
+        for (Map.Entry<Long, ArrayDeque<Order>> level : side.entrySet()) {
+            long quantity = 0;
+            for (Order order : level.getValue()) {
+                quantity += order.remaining();
+            }
+            levels.add(new PriceLevel(level.getKey(), quantity));
+        }
+        return levels;
     }
 }

@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicLong;
 
+import se.lofkvist.minibroker.engine.OrderBook.BookSnapshot;
+
 // One order book per symbol, sharing one trade id counter so trade ids are unique
 // across symbols. Synchronized because OrderBook is not thread-safe.
 public class MatchingEngine {
@@ -39,5 +41,11 @@ public class MatchingEngine {
     public synchronized OptionalLong cancel(String symbol, long orderId) {
         OrderBook book = books.get(symbol);
         return book == null ? OptionalLong.empty() : book.cancel(orderId);
+    }
+
+    // Empty lists if the symbol has no orders yet.
+    public synchronized BookSnapshot snapshot(String symbol) {
+        OrderBook book = books.get(symbol);
+        return book == null ? new BookSnapshot(symbol, List.of(), List.of()) : book.snapshot();
     }
 }

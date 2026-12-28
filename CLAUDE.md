@@ -52,7 +52,7 @@ Code
 - Library versions come from Spring Boot's BOM; declare dependencies without a version unless Boot does not manage them.
 - Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
 - A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
-- Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup.
+- Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup. Reads (`bestAsk`, `bestBid`, `snapshot`) go to `MatchingEngine` directly: its methods are `synchronized`, so a read never sees a match half done.
 - Lines at most 120 characters; imports sorted, unused ones removed.
 - Domain values that mirror a table row are records (`Account`, `OrderRow`, ...); `Order` is mutable because the engine fills it.
 
@@ -80,10 +80,10 @@ Step 5: Spring Boot REST API
 - [x] `MiniBrokerApplication` and `BrokerConfiguration`: Spring creates the beans `Main` built by hand; startup recovery before the port opens
 - [x] Endpoints, part 1: `POST /instruments`, `POST /accounts`, `POST /accounts/{id}/deposits`, `POST /accounts/{id}/transfers-in`
 - [x] Endpoints, part 2: `POST /accounts/{id}/orders`, `DELETE /accounts/{id}/orders/{orderId}`
-- [x] Endpoints, part 3: `GET /accounts/{id}` (cash, positions), `GET /accounts/{id}/orders`
-- [ ] Endpoints, part 4: `GET /instruments/{symbol}/book`
+- [x] Endpoints, part 3: `GET /accounts/{id}` (cash, positions), `GET /accounts/{id}/orders`, `GET /accounts/{id}/orders/{orderId}`, `GET /instruments/{symbol}`
+- [x] Endpoints, part 4: `GET /instruments/{symbol}/book` (price levels from `MatchingEngine.snapshot`)
 - [x] Errors to HTTP: `ApiExceptionHandler`, problem details
-- [ ] API tests with MockMvc for every endpoint (done for parts 1 to 3)
+- [x] API tests with MockMvc for every endpoint
 
 Later
 
