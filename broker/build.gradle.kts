@@ -2,6 +2,7 @@ import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
     application
+    checkstyle
     id("org.springframework.boot") version "4.2.1"
 }
 
@@ -34,6 +35,12 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+checkstyle {
+    toolVersion = "14.6.0"
+    configDirectory = rootProject.file("config/checkstyle")
+    maxWarnings = 0
 }
 
 tasks.test {

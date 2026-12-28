@@ -67,11 +67,12 @@ public class AccountRepository {
         }
     }
 
-    // Locks the rows of both accounts until the transaction ends, lowest id first. Every
-    // trade booking takes these locks before touching any other row, so two bookings
-    // between the same accounts wait for each other instead of deadlocking. NO KEY UPDATE
-    // still lets other transactions insert rows that reference the accounts.
-    public void lockForBooking(Connection conn, long accountId, long otherAccountId) throws SQLException {
+    // Locks the rows of both accounts until the transaction ends, lowest id first. A
+    // transaction that changes two accounts (a trade booking, a withdrawal) takes these
+    // locks before touching any other row, so two such transactions on the same accounts
+    // wait for each other instead of deadlocking. NO KEY UPDATE still lets other
+    // transactions insert rows that reference the accounts.
+    public void lockAccounts(Connection conn, long accountId, long otherAccountId) throws SQLException {
         String sql = "SELECT account_id FROM accounts WHERE account_id IN (?, ?) "
                 + "ORDER BY account_id FOR NO KEY UPDATE";
 

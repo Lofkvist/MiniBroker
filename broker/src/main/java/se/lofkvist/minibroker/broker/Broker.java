@@ -12,7 +12,6 @@ import se.lofkvist.minibroker.broker.domain.Account;
 import se.lofkvist.minibroker.broker.domain.AccountType;
 import se.lofkvist.minibroker.broker.domain.AccountView;
 import se.lofkvist.minibroker.broker.domain.Instrument;
-
 import se.lofkvist.minibroker.broker.domain.InstrumentStatus;
 import se.lofkvist.minibroker.broker.domain.OrderRequest;
 import se.lofkvist.minibroker.broker.domain.OrderRow;
@@ -417,7 +416,7 @@ public class Broker {
         long quantity = trade.quantity();
         long tradeAmount = Math.multiplyExact(trade.price(), quantity);
 
-        accountRepository.lockForBooking(conn, buyer, seller);
+        accountRepository.lockAccounts(conn, buyer, seller);
         tradeRepository.insertTrade(conn, trade);
 
         long transactionId = ledgerRepository.insertTradeTransaction(conn, trade.tradeId());
@@ -539,5 +538,48 @@ public class Broker {
         // The engine cannot tell an unknown symbol from an empty book.
         getInstrument(symbol);
         return matchingEngine.snapshot(symbol);
+    }
+
+    // Pays cash from the customer back to their bank, through EXTERNAL. Only spendable
+    // cash can leave: what open BUY orders reserved stays. externalReference is the
+    // bank's payment id and can only be booked once. Returns the ledger transaction id.
+    public long withdraw(long accountId, long amount, String externalReference) throws SQLException {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Withdrawal amount must be positive, was " + amount);
+        }
+
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                long externalAccountId = accountRepository.findExternalAccountId(conn);
+                accountRepository.lockAccounts(conn, accountId, externalAccountId);
+
+                Account account = accountRepository.findById(conn, accountId)
+                        .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
+
+                if (account.accountType() != AccountType.CUSTOMER) {
+                    throw new IllegalArgumentException(
+                            "Withdrawals can only be made from CUSTOMER accounts, not " + account.accountType());
+                }
+
+                if (account.spendableCash() < amount) {
+                    throw new IllegalArgumentException("Insufficient funds: withdrawal needs " + amount
+                            + " öre, spendable is " + account.spendableCash() + " öre");
+                }
+
+                long transactionId = ledgerRepository.insertTransaction(conn, "WITHDRAWAL", externalReference);
+                ledgerRepository.insertEntry(conn, transactionId, accountId, "SEK", -amount);
+                ledgerRepository.insertEntry(conn, transactionId, externalAccountId, "SEK", amount);
+
+                accountRepository.adjustCash(conn, accountId, -amount);
+                accountRepository.adjustCash(conn, externalAccountId, amount);
+
+                conn.commit();
+                return transactionId;
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
     }
 }

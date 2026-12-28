@@ -42,6 +42,10 @@ class AccountController {
     record DepositRequest(long amount, String externalReference) {
     }
 
+    // amount is in öre. externalReference is the bank's payment id.
+    record WithdrawalRequest(long amount, String externalReference) {
+    }
+
     // cost is the total cost basis in öre. externalReference is Euroclear's transfer id.
     record TransferInRequest(String symbol, long quantity, long cost, String externalReference) {
     }
@@ -91,6 +95,14 @@ class AccountController {
             throws SQLException {
         long transactionId = broker.transferSecuritiesIn(accountId, request.symbol(), request.quantity(),
                 request.cost(), request.externalReference());
+        return new LedgerTransactionCreated(transactionId);
+    }
+
+    @PostMapping("/{accountId}/withdrawals")
+    @ResponseStatus(HttpStatus.CREATED)
+    LedgerTransactionCreated withdraw(@PathVariable long accountId, @RequestBody WithdrawalRequest request)
+            throws SQLException {
+        long transactionId = broker.withdraw(accountId, request.amount(), request.externalReference());
         return new LedgerTransactionCreated(transactionId);
     }
 }

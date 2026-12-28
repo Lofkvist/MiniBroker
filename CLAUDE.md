@@ -11,7 +11,8 @@ A small stock broker and exchange, built to learn Java and finance.
 
 ## Commands
 
-- Build and run all tests: `./gradlew build`
+- Build and run all tests: `./gradlew build` (includes Checkstyle)
+- Style only: `./gradlew checkstyleMain checkstyleTest`; rules in `config/checkstyle/checkstyle.xml`
 - One module: `./gradlew :engine:test`, `./gradlew :broker:test`
 - Local database: `docker compose up -d` (Postgres on host port 5433)
 - Run the application: `./gradlew :broker:bootRun` (port 8080; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables.
@@ -50,7 +51,7 @@ Comments
 - `//` comments only. Say why, invariants, units, formats and contracts (who owns the transaction, what may be null); not what the next line does.
 - Update or delete a comment when the code it describes changes.
 - Tests: a class comment says what is shared between tests; `// ---- Section ---...` markers group tests; a short comment explains a non-obvious number.
-- Attack tests (`EngineAbuseTest`, `AbuseApiTest`, `DestructiveAbuseApiTest`, `BookingLockTest`) state the safe behaviour, so a failure is a weakness. A test that leaves the sequencer stopped or the EXTERNAL account unusable goes in `DestructiveAbuseApiTest`, which gets a fresh context per test.
+- Attack tests (`EngineAbuseTest`, `AbuseApiTest`, `DestructiveAbuseApiTest`, `LockOrderTest`) state the safe behaviour, so a failure is a weakness. A test that leaves the sequencer stopped or the EXTERNAL account unusable goes in `DestructiveAbuseApiTest`, which gets a fresh context per test.
 
 Code
 - SQL lives in repositories; `Broker` and `Reconciler` own connections and transactions.
@@ -60,9 +61,9 @@ Code
 - Library versions come from Spring Boot's BOM; declare dependencies without a version unless Boot does not manage them.
 - Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
 - A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
-- A trade booking locks both accounts, lowest id first (`AccountRepository.lockForBooking`), before touching any other row, so bookings between the same accounts queue instead of deadlocking. Keep that order in any new transaction that locks two accounts.
+- A transaction that changes two accounts (a trade booking, a withdrawal) first locks both, lowest id first (`AccountRepository.lockAccounts`), before touching any other row, so such transactions on the same accounts queue instead of deadlocking.
 - Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup. Reads (`bestAsk`, `bestBid`, `snapshot`) go to `MatchingEngine` directly: its methods are `synchronized`, so a read never sees a match half done.
-- Lines at most 120 characters; imports sorted, unused ones removed.
+- Lines at most 120 characters; imports in groups `java`, `javax`, `org`, `com`, `se` (statics first), sorted, a blank line between groups, unused ones removed. Checkstyle enforces these and fails the build.
 - Domain values that mirror a table row are records (`Account`, `OrderRow`, ...); `Order` is mutable because the engine fills it.
 
 ## Working with the user
@@ -94,8 +95,26 @@ Step 5: Spring Boot REST API
 - [x] Errors to HTTP: `ApiExceptionHandler`, problem details
 - [x] API tests with MockMvc for every endpoint
 
+Step 6: money and shares out
+
+- [x] `POST /accounts/{id}/withdrawals`: cash back to the bank; only spendable cash can leave
+- [ ] `POST /accounts/{id}/transfers-out`: shares to another broker; only spendable shares can leave
+
+Step 7: authentication with Spring Security
+
+- [ ] Customers log in and reach only their own accounts and orders
+- [ ] An operator role for creating instruments
+- [ ] Rate limits per client
+
+Quick wins, any time
+
+- [x] Checkstyle in the build: line length, imports, braces
+- [ ] CI: GitHub Actions runs `./gradlew build` on every push
+- [ ] Spring Boot Actuator: health check and metrics
+- [ ] springdoc-openapi: Swagger UI listing every endpoint
+
 Later
 
+- Benchmarks: journal throughput, fsync cost, group commit; revisit `synchronized` here
 - Kafka between engine and broker
-- Benchmarks: journal throughput, fsync cost, group commit
 - Snapshots of the books, so replay starts from the latest snapshot; the trade id counter then comes from the snapshot

@@ -6,7 +6,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import javax.sql.DataSource;
 
@@ -29,9 +37,9 @@ import se.lofkvist.minibroker.broker.domain.Position;
 import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
 
-// Creating and reading accounts, deposits and securities transfers in, through MockMvc. Shares the
-// application context, and so the database, with the other API tests; each test uses
-// its own accounts, symbols and external references.
+// Creating and reading accounts, deposits, withdrawals and securities transfers in, through
+// MockMvc. Shares the application context, and so the database, with the other API tests;
+// each test uses its own accounts, symbols and external references.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -129,6 +137,125 @@ class AccountApiTest {
         assertEquals(100_000, account(accountId).cash());
     }
 
+    // ---- Withdrawals ------------------------------------------------------------
+
+    @Test
+    void withdrawalReturns201AndPaysBackThroughExternal() throws Exception {
+        long accountId = createCustomer();
+        deposit(accountId, 100_000);
+
+        MvcResult result = withdraw(accountId, 30_000, reference())
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        long transactionId = ((Number) JsonPath.read(result.getResponse().getContentAsString(),
+                "$.transactionId")).longValue();
+        assertEquals(70_000, account(accountId).cash());
+        assertEquals(List.of(-30_000L, 30_000L), ledgerAmounts(transactionId)); // customer, then EXTERNAL
+    }
+
+    @Test
+    void withdrawalAboveSpendableReturns400AndChangesNothing() throws Exception {
+        long accountId = createCustomer();
+        deposit(accountId, 1_000);
+
+        withdraw(accountId, 1_050, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail")
+                        .value("Insufficient funds: withdrawal needs 1050 öre, spendable is 1000 öre"));
+
+        assertEquals(1_000, account(accountId).cash());
+    }
+
+    @Test
+    void cashReservedByAnOpenBuyCannotBeWithdrawn() throws Exception {
+        long accountId = createCustomer();
+        deposit(accountId, 1_000);
+        String symbol = createInstrument();
+        // 10 shares at 100 reserve all 1000 öre.
+        post("/accounts/" + accountId + "/orders", """
+                {"clientOrderId": "%s", "symbol": "%s", "side": "BUY", "orderType": "LIMIT",
+                 "price": 100, "quantity": 10}
+                """.formatted(reference(), symbol)).andExpect(status().isCreated());
+
+        withdraw(accountId, 1, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail")
+                        .value("Insufficient funds: withdrawal needs 1 öre, spendable is 0 öre"));
+
+        assertEquals(1_000, account(accountId).cash());
+        assertEquals(1_000, account(accountId).reservedCash());
+    }
+
+    @Test
+    void repeatedWithdrawalReferenceReturns409AndPaysOnce() throws Exception {
+        long accountId = createCustomer();
+        deposit(accountId, 100_000);
+        String reference = reference();
+        withdraw(accountId, 10_000, reference).andExpect(status().isCreated());
+
+        withdraw(accountId, 10_000, reference)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Conflicts with existing data"));
+
+        assertEquals(90_000, account(accountId).cash());
+    }
+
+    @Test
+    void nonPositiveWithdrawalReturns400() throws Exception {
+        long accountId = createCustomer();
+        deposit(accountId, 100_000);
+
+        withdraw(accountId, 0, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Withdrawal amount must be positive, was 0"));
+        withdraw(accountId, -5, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Withdrawal amount must be positive, was -5"));
+
+        assertEquals(100_000, account(accountId).cash());
+    }
+
+    @Test
+    void withdrawalFromUnknownAccountReturns400() throws Exception {
+        withdraw(999_999, 100, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+    }
+
+    @Test
+    void parallelWithdrawalsOfTheWholeBalancePayOnce() throws Exception {
+        long accountId = createCustomer();
+        deposit(accountId, 1_000);
+
+        // Ten withdrawals at once, each of all 1000 öre. Locked, the others wait and then
+        // see 0 öre spendable; unlocked, they would all see 1000 and fail on a CHECK instead.
+        ExecutorService pool = Executors.newFixedThreadPool(10);
+        List<MvcResult> results = new ArrayList<>();
+        try {
+            List<Callable<MvcResult>> calls = new ArrayList<>();
+            for (int i = 0; i < 10; i++) {
+                String reference = reference();
+                calls.add(() -> withdraw(accountId, 1_000, reference).andReturn());
+            }
+            for (Future<MvcResult> future : pool.invokeAll(calls)) {
+                results.add(future.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(1, results.stream().filter(r -> r.getResponse().getStatus() == 201).count());
+        for (MvcResult result : results) {
+            if (result.getResponse().getStatus() != 201) {
+                assertEquals(400, result.getResponse().getStatus());
+                assertEquals("Insufficient funds: withdrawal needs 1000 öre, spendable is 0 öre",
+                        JsonPath.read(result.getResponse().getContentAsString(), "$.detail"));
+            }
+        }
+        assertEquals(0, account(accountId).cash());
+    }
+
     // ---- Securities transfers in ------------------------------------------------
 
     @Test
@@ -207,6 +334,33 @@ class AccountApiTest {
     }
 
     // ---- Helpers ----------------------------------------------------------------
+
+    private void deposit(long accountId, long amount) throws Exception {
+        post("/accounts/" + accountId + "/deposits", """
+                {"amount": %d, "externalReference": "%s"}
+                """.formatted(amount, reference())).andExpect(status().isCreated());
+    }
+
+    private ResultActions withdraw(long accountId, long amount, String reference) throws Exception {
+        return post("/accounts/" + accountId + "/withdrawals", """
+                {"amount": %d, "externalReference": "%s"}
+                """.formatted(amount, reference));
+    }
+
+    // The amounts of a ledger transaction's entries, in the order they were written.
+    private List<Long> ledgerAmounts(long transactionId) throws SQLException {
+        String sql = "SELECT amount FROM ledger_entries WHERE transaction_id = ? ORDER BY entry_id";
+        try (Connection conn = dataSource.getConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, transactionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Long> amounts = new ArrayList<>();
+                while (rs.next()) {
+                    amounts.add(rs.getLong("amount"));
+                }
+                return amounts;
+            }
+        }
+    }
 
     private ResultActions get(String path) throws Exception {
         return mockMvc.perform(MockMvcRequestBuilders.get(path));

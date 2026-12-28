@@ -228,6 +228,23 @@ class BrokerTest {
         assertEquals(transactionsBefore, countRows("ledger_transactions"));
     }
 
+    // ---- Withdrawals ------------------------------------------------------------
+
+    @Test
+    void withdrawalRejectsNonCustomerAccounts() throws SQLException {
+        long brokerAccount = broker.createAccount(AccountType.BROKER, "MiniBroker fees");
+        long external = externalAccountId();
+        long transactionsBefore = countRows("ledger_transactions");
+
+        IllegalArgumentException fromBroker = assertThrows(IllegalArgumentException.class,
+                () -> broker.withdraw(brokerAccount, 100_00, "BANK-out-noncustomer-1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.withdraw(external, 100_00, "BANK-out-noncustomer-2"));
+
+        assertEquals("Withdrawals can only be made from CUSTOMER accounts, not BROKER", fromBroker.getMessage());
+        assertEquals(transactionsBefore, countRows("ledger_transactions"));
+    }
+
     // ---- Securities transfers in ------------------------------------------------
 
     @Test

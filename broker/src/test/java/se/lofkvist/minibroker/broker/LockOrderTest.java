@@ -41,12 +41,13 @@ import se.lofkvist.minibroker.engine.Side;
 import se.lofkvist.minibroker.engine.Trade;
 import se.lofkvist.minibroker.engine.journal.JournalWriter;
 
-// The lock order of a trade booking, which is what keeps two bookings between the same
-// accounts from deadlocking: a booking locks both accounts, lowest id first, before it
-// touches any other row. Load tests find a deadlock only by luck, so this test holds
-// a lock itself and looks at what a waiting booking has already locked.
+// The lock order of transactions that change two accounts, which is what keeps two of
+// them on the same accounts from deadlocking: each locks both accounts, lowest id first,
+// before it touches any other row. Load tests find a deadlock only by luck, so each test
+// holds a lock itself and looks at what the waiting transaction has already locked.
+// Shares one database; each test uses its own accounts.
 @Testcontainers
-class BookingLockTest {
+class LockOrderTest {
 
     @Container
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
@@ -117,6 +118,48 @@ class BookingLockTest {
 
         assertEquals(100, broker.getAccount(low).account().cash());
         assertTrue(broker.getAccount(high).positions().stream().anyMatch(p -> p.quantity() == 1));
+    }
+
+    @Test
+    void withdrawalWaitingForExternalHoldsNoLockOnTheCustomer() throws Exception {
+        // A deposit changes EXTERNAL before the customer. A withdrawal doing it the other
+        // way round would deadlock with a deposit to the same customer. EXTERNAL has the
+        // lowest id, so lockAccounts takes it first.
+        long customer = broker.createAccount(AccountType.CUSTOMER, "Customer");
+        broker.deposit(customer, 1_000, "lock-deposit-2");
+        long external;
+        try (Connection conn = dataSource.getConnection()) {
+            external = new AccountRepository().findExternalAccountId(conn);
+        }
+
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            lockAccount(holder, external);
+
+            CompletableFuture<Long> withdrawal = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return broker.withdraw(customer, 100, "lock-withdrawal-1");
+                } catch (SQLException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            awaitBlockedOnLock();
+
+            // Fails with a lock timeout if the waiting withdrawal already holds the customer.
+            try (Connection probe = dataSource.getConnection()) {
+                probe.setAutoCommit(false);
+                try (Statement statement = probe.createStatement()) {
+                    statement.execute("SET LOCAL lock_timeout = '2s'");
+                }
+                assertDoesNotThrow(() -> lockAccount(probe, customer), "the waiting withdrawal holds the customer");
+                probe.rollback();
+            }
+
+            holder.rollback();
+            withdrawal.get(10, TimeUnit.SECONDS);
+        }
+
+        assertEquals(900, broker.getAccount(customer).account().cash());
     }
 
     // ---- Helpers ----------------------------------------------------------------
