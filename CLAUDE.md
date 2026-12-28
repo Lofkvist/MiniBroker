@@ -29,7 +29,7 @@ A small stock broker and exchange, built to learn Java and finance.
 Errors
 - `IllegalArgumentException`: the caller's request is rejected (bad input, unknown account, insufficient funds). The message is safe to show the customer.
 - `IllegalStateException`: a broken invariant or a bug (a row that must exist is missing, a stopped sequencer).
-- `IOException`: journal I/O. A failed append stops the sequencer until restart.
+- `IOException`: journal I/O. A failed append stops the sequencer until restart. Input the journal or engine cannot take (a string over 65,535 bytes, a duplicate order id) is an `IllegalArgumentException` checked before anything is written: no sequence number, and the sequencer keeps running.
 - `SQLException`: let it propagate; CHECK and UNIQUE constraints are part of the validation.
 - Over HTTP (`ApiExceptionHandler`, RFC 9457 problem details): `IllegalArgumentException` is 400 with its message; a unique violation is 409 and other constraint violations 400, with fixed texts; `IOException` is 503; `IllegalStateException` and other database errors are 500 with a fixed text, logged in full.
 - Messages: sentence case, no trailing period, include the offending value. Patterns:
@@ -39,10 +39,18 @@ Errors
   - Shortfall: `Insufficient funds: order needs 1050 öre, spendable is 1000 öre`
 - A request for another account's order gets the same message as a missing one, so ids of other accounts are not revealed.
 
+Limits (so no sum can overflow a `long` or BIGINT, and no string can break the journal or a URL)
+- Orders: price at most 10^9 öre (`OrderRequest.MAX_PRICE`), quantity at most 10^9, `clientOrderId` at most 64 characters.
+- Deposits at most 10^10 öre per request: each one is also taken from the shared EXTERNAL account. Transfers in: quantity at most 10^9, cost at most 10^18 öre.
+- Symbols: at most 32 characters of `A-Z`, `0-9`, `.` and `-`, starting with a letter or digit.
+- JSON numbers with a fraction are rejected (`accept-float-as-int=false`), never rounded.
+- Clients open only CUSTOMER accounts (`Broker.openCustomerAccount`); EXTERNAL and BROKER accounts are the operator's (`createAccount`).
+
 Comments
 - `//` comments only. Say why, invariants, units, formats and contracts (who owns the transaction, what may be null); not what the next line does.
 - Update or delete a comment when the code it describes changes.
 - Tests: a class comment says what is shared between tests; `// ---- Section ---...` markers group tests; a short comment explains a non-obvious number.
+- Attack tests (`EngineAbuseTest`, `AbuseApiTest`, `DestructiveAbuseApiTest`, `BookingLockTest`) state the safe behaviour, so a failure is a weakness. A test that leaves the sequencer stopped or the EXTERNAL account unusable goes in `DestructiveAbuseApiTest`, which gets a fresh context per test.
 
 Code
 - SQL lives in repositories; `Broker` and `Reconciler` own connections and transactions.
@@ -52,6 +60,7 @@ Code
 - Library versions come from Spring Boot's BOM; declare dependencies without a version unless Boot does not manage them.
 - Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
 - A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
+- A trade booking locks both accounts, lowest id first (`AccountRepository.lockForBooking`), before touching any other row, so bookings between the same accounts queue instead of deadlocking. Keep that order in any new transaction that locks two accounts.
 - Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup. Reads (`bestAsk`, `bestBid`, `snapshot`) go to `MatchingEngine` directly: its methods are `synchronized`, so a read never sees a match half done.
 - Lines at most 120 characters; imports sorted, unused ones removed.
 - Domain values that mirror a table row are records (`Account`, `OrderRow`, ...); `Order` is mutable because the engine fills it.

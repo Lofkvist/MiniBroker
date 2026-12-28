@@ -39,8 +39,21 @@ public class JournalWriter implements AutoCloseable {
                 StandardOpenOption.APPEND);
     }
 
-    // Appends one record and forces it to disk before returning.
+    // Most bytes a string may take: writeUTF stores the length in two bytes.
+    public static final int MAX_STRING_BYTES = 65_535;
+
+    // Appends one record and forces it to disk before returning. A string that does not
+    // fit the format is an IllegalArgumentException, thrown before anything is written,
+    // so it does not leave a torn record.
     public void append(JournalRecord record) throws IOException {
+        switch (record) {
+            case JournalRecord.NewOrder o -> {
+                requireFits("Client order id", o.clientOrderId());
+                requireFits("Symbol", o.symbol());
+            }
+            case JournalRecord.Cancel c -> requireFits("Symbol", c.symbol());
+        }
+
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
 
@@ -85,6 +98,31 @@ public class JournalWriter implements AutoCloseable {
         }
 
         channel.force(true);
+    }
+
+    private static void requireFits(String field, String value) {
+        long bytes = modifiedUtf8Length(value);
+        if (bytes > MAX_STRING_BYTES) {
+            throw new IllegalArgumentException(field + " must be at most " + MAX_STRING_BYTES
+                    + " bytes in the journal, was " + bytes);
+        }
+    }
+
+    // The length writeUTF would write: one byte for U+0001 to U+007F, two for U+0000 and
+    // up to U+07FF, three for the rest.
+    private static long modifiedUtf8Length(String value) {
+        long bytes = 0;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c >= 0x0001 && c <= 0x007F) {
+                bytes += 1;
+            } else if (c <= 0x07FF) {
+                bytes += 2;
+            } else {
+                bytes += 3;
+            }
+        }
+        return bytes;
     }
 
     @Override

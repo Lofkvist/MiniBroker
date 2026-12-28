@@ -12,7 +12,9 @@ import se.lofkvist.minibroker.engine.journal.JournalWriter;
 // the same inputs in the same order.
 //
 // If a journal append fails, the file may end in a torn record and the engine's state
-// is uncertain, so the sequencer stops accepting input.
+// is uncertain, so the sequencer stops accepting input. An input the journal or the
+// engine would reject is an IllegalArgumentException instead: it is checked before
+// anything is written, gets no sequence number, and the sequencer keeps running.
 //
 // Only the sequencer may call the engine's processOrder and cancel: its lock is what
 // keeps a result's status and remaining consistent with its trades. The exception is
@@ -47,6 +49,7 @@ public class Sequencer {
 
     public synchronized OrderResult submit(Order order) throws IOException {
         requireRunning();
+        engine.validate(order);
         long sequence = nextSequence;
         JournalRecord record = new JournalRecord.NewOrder(sequence, order.orderId(), order.accountId(),
                 order.clientOrderId(), order.symbol(), order.side(), order.orderType(), order.price(),

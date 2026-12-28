@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
 
@@ -38,6 +39,17 @@ public class Broker {
     // Maximum distance from the best opposite price at which a MARKET order may trade.
     private static final long MARKET_BAND_PERCENT = 5;
 
+    // Symbols go into URLs and the journal, so they are short and URL-safe.
+    private static final Pattern SYMBOL = Pattern.compile("[A-Z0-9][A-Z0-9.-]*");
+    private static final int MAX_SYMBOL_LENGTH = 32;
+
+    // Per-request limits, in öre and shares. Every deposit is also taken from the shared
+    // EXTERNAL account, so without a limit one huge deposit could push that account to
+    // where the next customer's deposit overflows.
+    private static final long MAX_DEPOSIT = 10_000_000_000L;
+    private static final long MAX_TRANSFER_QUANTITY = OrderRequest.MAX_QUANTITY;
+    private static final long MAX_TRANSFER_COST = 1_000_000_000_000_000L;
+
     private final DataSource dataSource;
     private final AccountRepository accountRepository;
     private final LedgerRepository ledgerRepository;
@@ -69,6 +81,14 @@ public class Broker {
         if (symbol == null || symbol.isBlank()) {
             throw new IllegalArgumentException("Symbol must not be blank");
         }
+        if (symbol.length() > MAX_SYMBOL_LENGTH) {
+            throw new IllegalArgumentException("Symbol must be at most " + MAX_SYMBOL_LENGTH
+                    + " characters, was " + symbol.length());
+        }
+        if (!SYMBOL.matcher(symbol).matches()) {
+            throw new IllegalArgumentException(
+                    "Symbol must be A-Z, 0-9, '.' and '-', starting with A-Z or 0-9, was " + symbol);
+        }
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Name must not be blank");
         }
@@ -82,6 +102,18 @@ public class Broker {
         try (Connection conn = dataSource.getConnection()) {
             instrumentRepository.insertInstrument(conn, symbol, name, tickSize, lotSize);
         }
+    }
+
+    // Opening an account at a customer's request. EXTERNAL and BROKER accounts belong to
+    // the operator, who creates them with createAccount.
+    public long openCustomerAccount(AccountType type, String label) throws SQLException {
+        if (type == null) {
+            throw new IllegalArgumentException("Account type must not be null");
+        }
+        if (type != AccountType.CUSTOMER) {
+            throw new IllegalArgumentException("Only CUSTOMER accounts can be opened, not " + type);
+        }
+        return createAccount(type, label);
     }
 
     public long createAccount(AccountType type, String label) throws SQLException {
@@ -99,6 +131,10 @@ public class Broker {
     public long deposit(long accountId, long amount, String externalReference) throws SQLException {
         if (amount <= 0) {
             throw new IllegalArgumentException("Deposit amount must be positive, was " + amount);
+        }
+        if (amount > MAX_DEPOSIT) {
+            throw new IllegalArgumentException("Deposit amount must be at most " + MAX_DEPOSIT
+                    + " öre, was " + amount);
         }
 
         try (Connection conn = dataSource.getConnection()) {
@@ -136,8 +172,15 @@ public class Broker {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Quantity must be positive, was " + quantity);
         }
+        if (quantity > MAX_TRANSFER_QUANTITY) {
+            throw new IllegalArgumentException("Quantity must be at most " + MAX_TRANSFER_QUANTITY
+                    + ", was " + quantity);
+        }
         if (cost < 0) {
             throw new IllegalArgumentException("Cost must not be negative, was " + cost);
+        }
+        if (cost > MAX_TRANSFER_COST) {
+            throw new IllegalArgumentException("Cost must be at most " + MAX_TRANSFER_COST + " öre, was " + cost);
         }
 
         try (Connection conn = dataSource.getConnection()) {
@@ -374,6 +417,7 @@ public class Broker {
         long quantity = trade.quantity();
         long tradeAmount = Math.multiplyExact(trade.price(), quantity);
 
+        accountRepository.lockForBooking(conn, buyer, seller);
         tradeRepository.insertTrade(conn, trade);
 
         long transactionId = ledgerRepository.insertTradeTransaction(conn, trade.tradeId());

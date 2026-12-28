@@ -69,7 +69,30 @@ public class OrderBook {
         return total;
     }
 
+    // Rejects an order the book cannot take, without changing the book. The broker never
+    // sends one; checking anyway keeps a bug there from corrupting the book.
+    public void validate(Order order) {
+        if (!order.symbol().equals(symbol)) {
+            throw new IllegalArgumentException("Order " + order.orderId() + " is for " + order.symbol()
+                    + ", not " + symbol);
+        }
+        if (order.quantity() <= 0) {
+            throw new IllegalArgumentException("Quantity must be positive, was " + order.quantity());
+        }
+        if (order.remaining() != order.quantity() || order.status() != OrderStatus.NEW) {
+            throw new IllegalArgumentException("Order " + order.orderId() + " must be NEW and unfilled, was "
+                    + order.status() + " with " + order.remaining() + " of " + order.quantity() + " remaining");
+        }
+        if (order.orderType() != OrderType.MARKET && order.price() <= 0) {
+            throw new IllegalArgumentException("Price must be positive, was " + order.price());
+        }
+        if (ordersById.containsKey(order.orderId())) {
+            throw new IllegalArgumentException("Order " + order.orderId() + " is already in the book");
+        }
+    }
+
     public List<Trade> processOrder(Order order) {
+        validate(order);
         if (order.orderType() == OrderType.FOK) {
             if (!canFillCompletely(order)) {
                 order.cancel();

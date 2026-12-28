@@ -61,7 +61,7 @@ class AccountController {
 
     @PostMapping
     ResponseEntity<AccountCreated> create(@RequestBody CreateAccountRequest request) throws SQLException {
-        long accountId = broker.createAccount(request.type(), request.label());
+        long accountId = broker.openCustomerAccount(request.type(), request.label());
         return ResponseEntity.created(URI.create("/accounts/" + accountId)).body(new AccountCreated(accountId));
     }
 

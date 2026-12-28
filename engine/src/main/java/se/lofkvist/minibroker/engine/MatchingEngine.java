@@ -17,7 +17,14 @@ public class MatchingEngine {
     // replayed trades get their original ids and reconcile can recognise them.
     private final AtomicLong nextTradeId = new AtomicLong(1);
 
+    // Throws IllegalArgumentException if processOrder would reject the order. Changes nothing.
+    public synchronized void validate(Order order) {
+        OrderBook book = books.get(order.symbol());
+        (book == null ? new OrderBook(order.symbol()) : book).validate(order);
+    }
+
     // Updates the order's remaining and status; a LIMIT remainder rests in the book.
+    // Throws IllegalArgumentException, before changing anything, for an order validate rejects.
     public synchronized List<Trade> processOrder(Order order) {
         OrderBook book = books.computeIfAbsent(order.symbol(),
                 symbol -> new OrderBook(symbol, nextTradeId::getAndIncrement));

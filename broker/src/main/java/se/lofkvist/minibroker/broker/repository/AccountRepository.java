@@ -67,6 +67,26 @@ public class AccountRepository {
         }
     }
 
+    // Locks the rows of both accounts until the transaction ends, lowest id first. Every
+    // trade booking takes these locks before touching any other row, so two bookings
+    // between the same accounts wait for each other instead of deadlocking. NO KEY UPDATE
+    // still lets other transactions insert rows that reference the accounts.
+    public void lockForBooking(Connection conn, long accountId, long otherAccountId) throws SQLException {
+        String sql = "SELECT account_id FROM accounts WHERE account_id IN (?, ?) "
+                + "ORDER BY account_id FOR NO KEY UPDATE";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, accountId);
+            ps.setLong(2, otherAccountId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    // Reading the rows is what takes the locks.
+                }
+            }
+        }
+    }
+
     // delta is in öre. CHECK constraints reject a CUSTOMER account going below zero.
     public void adjustCash(Connection conn, long accountId, long delta) throws SQLException {
         String sql = "UPDATE accounts SET cash = cash + ? WHERE account_id = ?";

@@ -21,6 +21,7 @@ class ApiExceptionHandler {
     // SQLState classes and codes, see the PostgreSQL error codes appendix.
     private static final String INTEGRITY_CONSTRAINT_VIOLATION = "23";
     private static final String UNIQUE_VIOLATION = "23505";
+    private static final String NUMERIC_VALUE_OUT_OF_RANGE = "22003";
 
     @ExceptionHandler(IllegalArgumentException.class)
     ProblemDetail rejected(IllegalArgumentException e) {
@@ -33,6 +34,11 @@ class ApiExceptionHandler {
         String state = e.getSQLState();
         if (UNIQUE_VIOLATION.equals(state)) {
             return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Conflicts with existing data");
+        }
+        // A sum outgrew BIGINT; the request limits make this unlikely, but it is the
+        // request that would push the value out of range, not a broken invariant.
+        if (NUMERIC_VALUE_OUT_OF_RANGE.equals(state)) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "A value is out of range");
         }
         if (state != null && state.startsWith(INTEGRITY_CONSTRAINT_VIOLATION)) {
             return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Rejected by a database rule");
@@ -48,8 +54,9 @@ class ApiExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Trading is unavailable");
     }
 
-    @ExceptionHandler(IllegalStateException.class)
-    ProblemDetail bug(IllegalStateException e) {
+    // ArithmeticException is an overflow the request limits should have prevented.
+    @ExceptionHandler({ IllegalStateException.class, ArithmeticException.class })
+    ProblemDetail bug(RuntimeException e) {
         log.error("Broken invariant", e);
         return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");
     }
