@@ -37,7 +37,7 @@ import se.lofkvist.minibroker.broker.domain.Position;
 import se.lofkvist.minibroker.broker.repository.AccountRepository;
 import se.lofkvist.minibroker.broker.repository.PositionRepository;
 
-// Creating and reading accounts, deposits, withdrawals and securities transfers in, through
+// Creating and reading accounts, deposits, withdrawals and securities transfers, through
 // MockMvc. Shares the application context, and so the database, with the other API tests;
 // each test uses its own accounts, symbols and external references.
 @SpringBootTest
@@ -285,6 +285,167 @@ class AccountApiTest {
                 .andExpect(jsonPath("$.detail").value("No instrument with symbol NO-SUCH"));
     }
 
+    // ---- Securities transfers out -----------------------------------------------
+
+    @Test
+    void transferOutReturns201AndMovesTheSharesToExternal() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        transferIn(accountId, symbol, 10, 100_000);
+
+        MvcResult result = transferOut(accountId, symbol, 3, reference())
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        long transactionId = ((Number) JsonPath.read(result.getResponse().getContentAsString(),
+                "$.transactionId")).longValue();
+        assertEquals(List.of(-3L, 3L), ledgerAmounts(transactionId)); // customer, then EXTERNAL
+        assertEquals(7, position(accountId, symbol).quantity());
+    }
+
+    @Test
+    void transferOutLowersTheCostBasisByTheAverageCost() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        // 10 shares for 100 000 öre: 10 000 öre each, so 3 out leave 70 000.
+        transferIn(accountId, symbol, 10, 100_000);
+
+        transferOut(accountId, symbol, 3, reference()).andExpect(status().isCreated());
+
+        assertEquals(70_000, position(accountId, symbol).costBasis());
+    }
+
+    @Test
+    void transferOfEverythingLeavesAnEmptyPosition() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        transferIn(accountId, symbol, 10, 100_000);
+
+        transferOut(accountId, symbol, 10, reference()).andExpect(status().isCreated());
+
+        Position position = position(accountId, symbol);
+        assertEquals(0, position.quantity());
+        assertEquals(0, position.costBasis());
+    }
+
+    @Test
+    void transferOutAboveSpendableReturns400AndChangesNothing() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        transferIn(accountId, symbol, 10, 100_000);
+
+        transferOut(accountId, symbol, 15, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail")
+                        .value("Insufficient shares: transfer needs 15 " + symbol + ", spendable is 10"));
+
+        assertEquals(10, position(accountId, symbol).quantity());
+        assertEquals(100_000, position(accountId, symbol).costBasis());
+    }
+
+    @Test
+    void sharesReservedByAnOpenSellCannotBeTransferredOut() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        transferIn(accountId, symbol, 10, 100_000);
+        placeOrder(accountId, symbol, "SELL", "100", 10);
+
+        transferOut(accountId, symbol, 1, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail")
+                        .value("Insufficient shares: transfer needs 1 " + symbol + ", spendable is 0"));
+
+        assertEquals(10, position(accountId, symbol).quantity());
+        assertEquals(10, position(accountId, symbol).reservedQuantity());
+    }
+
+    @Test
+    void repeatedTransferOutReferenceReturns409AndMovesOnce() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        transferIn(accountId, symbol, 10, 100_000);
+        String reference = reference();
+        transferOut(accountId, symbol, 2, reference).andExpect(status().isCreated());
+
+        transferOut(accountId, symbol, 2, reference)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Conflicts with existing data"));
+
+        assertEquals(8, position(accountId, symbol).quantity());
+    }
+
+    @Test
+    void transferOutQuantityOutsideTheLimitsReturns400() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        transferIn(accountId, symbol, 10, 100_000);
+
+        transferOut(accountId, symbol, 0, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Quantity must be positive, was 0"));
+        transferOut(accountId, symbol, -5, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Quantity must be positive, was -5"));
+        transferOut(accountId, symbol, 1_000_000_001, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Quantity must be at most 1000000000, was 1000000001"));
+
+        assertEquals(10, position(accountId, symbol).quantity());
+    }
+
+    @Test
+    void transferOutWithoutAPositionReturns400() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+
+        transferOut(accountId, symbol, 1, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Account " + accountId + " holds no " + symbol));
+    }
+
+    @Test
+    void transferOutFromUnknownAccountReturns400() throws Exception {
+        String symbol = createInstrument();
+
+        transferOut(999_999, symbol, 1, reference())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+    }
+
+    @Test
+    void parallelTransfersOutOfAllSharesMoveThemOnce() throws Exception {
+        long accountId = createCustomer();
+        String symbol = createInstrument();
+        transferIn(accountId, symbol, 10, 100_000);
+
+        // Ten transfers at once, each of all 10 shares. Locked, the others wait and then
+        // see 0 spendable; unlocked, they would all see 10 and fail on a CHECK instead.
+        ExecutorService pool = Executors.newFixedThreadPool(10);
+        List<MvcResult> results = new ArrayList<>();
+        try {
+            List<Callable<MvcResult>> calls = new ArrayList<>();
+            for (int i = 0; i < 10; i++) {
+                String reference = reference();
+                calls.add(() -> transferOut(accountId, symbol, 10, reference).andReturn());
+            }
+            for (Future<MvcResult> future : pool.invokeAll(calls)) {
+                results.add(future.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(1, results.stream().filter(r -> r.getResponse().getStatus() == 201).count());
+        for (MvcResult result : results) {
+            if (result.getResponse().getStatus() != 201) {
+                assertEquals(400, result.getResponse().getStatus());
+                assertEquals("Insufficient shares: transfer needs 10 " + symbol + ", spendable is 0",
+                        JsonPath.read(result.getResponse().getContentAsString(), "$.detail"));
+            }
+        }
+        assertEquals(0, position(accountId, symbol).quantity());
+    }
+
     // ---- Reading an account -----------------------------------------------------
 
     @Test
@@ -345,6 +506,19 @@ class AccountApiTest {
         return post("/accounts/" + accountId + "/withdrawals", """
                 {"amount": %d, "externalReference": "%s"}
                 """.formatted(amount, reference));
+    }
+
+    private void transferIn(long accountId, String symbol, long quantity, long cost) throws Exception {
+        post("/accounts/" + accountId + "/transfers-in", """
+                {"symbol": "%s", "quantity": %d, "cost": %d, "externalReference": "%s"}
+                """.formatted(symbol, quantity, cost, reference())).andExpect(status().isCreated());
+    }
+
+    private ResultActions transferOut(long accountId, String symbol, long quantity, String reference)
+            throws Exception {
+        return post("/accounts/" + accountId + "/transfers-out", """
+                {"symbol": "%s", "quantity": %d, "externalReference": "%s"}
+                """.formatted(symbol, quantity, reference));
     }
 
     // The amounts of a ledger transaction's entries, in the order they were written.

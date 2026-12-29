@@ -163,55 +163,6 @@ public class Broker {
         }
     }
 
-    // Books shares arriving via Euroclear from EXTERNAL to the customer. cost is the
-    // total cost basis in öre, carried over for tax. externalReference is the transfer
-    // id and can only be booked once. Returns the ledger transaction id.
-    public long transferSecuritiesIn(long accountId, String symbol, long quantity, long cost,
-            String externalReference) throws SQLException {
-        if (quantity <= 0) {
-            throw new IllegalArgumentException("Quantity must be positive, was " + quantity);
-        }
-        if (quantity > MAX_TRANSFER_QUANTITY) {
-            throw new IllegalArgumentException("Quantity must be at most " + MAX_TRANSFER_QUANTITY
-                    + ", was " + quantity);
-        }
-        if (cost < 0) {
-            throw new IllegalArgumentException("Cost must not be negative, was " + cost);
-        }
-        if (cost > MAX_TRANSFER_COST) {
-            throw new IllegalArgumentException("Cost must be at most " + MAX_TRANSFER_COST + " öre, was " + cost);
-        }
-
-        try (Connection conn = dataSource.getConnection()) {
-            conn.setAutoCommit(false);
-            try {
-                Account account = accountRepository.findById(conn, accountId)
-                        .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
-                if (account.accountType() != AccountType.CUSTOMER) {
-                    throw new IllegalArgumentException(
-                            "Securities can only be transferred into CUSTOMER accounts, not "
-                                    + account.accountType());
-                }
-                // Status and lot size are trading rules and do not apply to transfers.
-                instrumentRepository.findById(conn, symbol)
-                        .orElseThrow(() -> new IllegalArgumentException("No instrument with symbol " + symbol));
-
-                long transactionId = ledgerRepository.insertTransaction(conn, "SECURITIES_TRANSFER_IN",
-                        externalReference);
-                long externalAccountId = accountRepository.findExternalAccountId(conn);
-                ledgerRepository.insertEntry(conn, transactionId, externalAccountId, symbol, -quantity);
-                ledgerRepository.insertEntry(conn, transactionId, accountId, symbol, quantity);
-                positionRepository.addShares(conn, accountId, symbol, quantity, cost);
-
-                conn.commit();
-                return transactionId;
-            } catch (SQLException | RuntimeException e) {
-                conn.rollback();
-                throw e;
-            }
-        }
-    }
-
     // Validates, reserves and stores the order, matches it, then books the trades.
     // Returns the order id.
     public long placeOrder(OrderRequest request) throws SQLException, IOException {
@@ -573,6 +524,107 @@ public class Broker {
 
                 accountRepository.adjustCash(conn, accountId, -amount);
                 accountRepository.adjustCash(conn, externalAccountId, amount);
+
+                conn.commit();
+                return transactionId;
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
+    }
+
+    // Books shares arriving via Euroclear from EXTERNAL to the customer. cost is the
+    // total cost basis in öre, carried over for tax. externalReference is the transfer
+    // id and can only be booked once. Returns the ledger transaction id.
+    public long transferSecuritiesIn(long accountId, String symbol, long quantity, long cost,
+            String externalReference) throws SQLException {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Quantity must be positive, was " + quantity);
+        }
+        if (quantity > MAX_TRANSFER_QUANTITY) {
+            throw new IllegalArgumentException("Quantity must be at most " + MAX_TRANSFER_QUANTITY
+                    + ", was " + quantity);
+        }
+        if (cost < 0) {
+            throw new IllegalArgumentException("Cost must not be negative, was " + cost);
+        }
+        if (cost > MAX_TRANSFER_COST) {
+            throw new IllegalArgumentException("Cost must be at most " + MAX_TRANSFER_COST + " öre, was " + cost);
+        }
+
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                Account account = accountRepository.findById(conn, accountId)
+                        .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
+                if (account.accountType() != AccountType.CUSTOMER) {
+                    throw new IllegalArgumentException(
+                            "Securities can only be transferred into CUSTOMER accounts, not "
+                                    + account.accountType());
+                }
+                // Status and lot size are trading rules and do not apply to transfers.
+                instrumentRepository.findById(conn, symbol)
+                        .orElseThrow(() -> new IllegalArgumentException("No instrument with symbol " + symbol));
+
+                long transactionId = ledgerRepository.insertTransaction(conn, "SECURITIES_TRANSFER_IN",
+                        externalReference);
+                long externalAccountId = accountRepository.findExternalAccountId(conn);
+                ledgerRepository.insertEntry(conn, transactionId, externalAccountId, symbol, -quantity);
+                ledgerRepository.insertEntry(conn, transactionId, accountId, symbol, quantity);
+                positionRepository.addShares(conn, accountId, symbol, quantity, cost);
+
+                conn.commit();
+                return transactionId;
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
+    }
+
+    // Moves shares from the customer to another broker via Euroclear, through EXTERNAL. Only
+    // spendable shares can leave: what open SELL orders reserved stays. The cost basis goes
+    // down by the average cost, as in a sale. externalReference is the transfer id and can
+    // only be booked once. Returns the ledger transaction id.
+    public long transferSecuritiesOut(long accountId, String symbol, long quantity, String externalReference)
+            throws SQLException {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Quantity must be positive, was " + quantity);
+        }
+        if (quantity > MAX_TRANSFER_QUANTITY) {
+            throw new IllegalArgumentException("Quantity must be at most " + MAX_TRANSFER_QUANTITY
+                    + ", was " + quantity);
+        }
+
+        try (Connection conn = dataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // An account's type never changes, so this read needs no lock.
+                Account account = accountRepository.findById(conn, accountId)
+                        .orElseThrow(() -> new IllegalArgumentException("No account with id " + accountId));
+                if (account.accountType() != AccountType.CUSTOMER) {
+                    throw new IllegalArgumentException(
+                            "Securities can only be transferred out of CUSTOMER accounts, not "
+                                    + account.accountType());
+                }
+
+                Position position = positionRepository.lockByAccountIdAndSymbol(conn, accountId, symbol)
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Account " + accountId + " holds no " + symbol));
+
+                if (quantity > position.spendableQuantity()) {
+                    throw new IllegalArgumentException("Insufficient shares: transfer needs " + quantity + " " + symbol
+                            + ", spendable is " + position.spendableQuantity());
+                }
+
+                long externalAccountId = accountRepository.findExternalAccountId(conn);
+
+                long transactionId = ledgerRepository.insertTransaction(conn, "SECURITIES_TRANSFER_OUT",
+                        externalReference);
+                ledgerRepository.insertEntry(conn, transactionId, accountId, symbol, -quantity);
+                ledgerRepository.insertEntry(conn, transactionId, externalAccountId, symbol, quantity);
+                positionRepository.removeShares(conn, accountId, symbol, quantity);
 
                 conn.commit();
                 return transactionId;

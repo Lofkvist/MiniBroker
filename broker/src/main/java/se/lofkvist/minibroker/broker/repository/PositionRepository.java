@@ -15,8 +15,21 @@ public class PositionRepository {
 
     public Optional<Position> findByAccountIdAndSymbol(Connection conn, long accountId, String symbol)
             throws SQLException {
+        return selectOne(conn, accountId, symbol, "");
+    }
+
+    // Like findByAccountIdAndSymbol, and locks the row until the transaction ends, so two
+    // transactions that check spendable shares before removing them take turns. If the row
+    // was changed while waiting, the result is the row as committed.
+    public Optional<Position> lockByAccountIdAndSymbol(Connection conn, long accountId, String symbol)
+            throws SQLException {
+        return selectOne(conn, accountId, symbol, " FOR NO KEY UPDATE");
+    }
+
+    private Optional<Position> selectOne(Connection conn, long accountId, String symbol, String lockClause)
+            throws SQLException {
         String sql = "SELECT position_id, account_id, symbol, quantity, cost_basis, reserved_quantity "
-                + "FROM positions WHERE account_id = ? AND symbol = ?";
+                + "FROM positions WHERE account_id = ? AND symbol = ?" + lockClause;
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, accountId);

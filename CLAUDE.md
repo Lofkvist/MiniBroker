@@ -42,7 +42,7 @@ Errors
 
 Limits (so no sum can overflow a `long` or BIGINT, and no string can break the journal or a URL)
 - Orders: price at most 10^9 öre (`OrderRequest.MAX_PRICE`), quantity at most 10^9, `clientOrderId` at most 64 characters.
-- Deposits at most 10^10 öre per request: each one is also taken from the shared EXTERNAL account. Transfers in: quantity at most 10^9, cost at most 10^18 öre.
+- Deposits at most 10^10 öre per request: each one is also taken from the shared EXTERNAL account. Transfers in and out: quantity at most 10^9; transfers in, cost at most 10^18 öre.
 - Symbols: at most 32 characters of `A-Z`, `0-9`, `.` and `-`, starting with a letter or digit.
 - JSON numbers with a fraction are rejected (`accept-float-as-int=false`), never rounded.
 - Clients open only CUSTOMER accounts (`Broker.openCustomerAccount`); EXTERNAL and BROKER accounts are the operator's (`createAccount`).
@@ -62,6 +62,7 @@ Code
 - Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
 - A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
 - A transaction that changes two accounts (a trade booking, a withdrawal) first locks both, lowest id first (`AccountRepository.lockAccounts`), before touching any other row, so such transactions on the same accounts queue instead of deadlocking.
+- A transaction that checks spendable shares and then removes them without an order (a transfer out) reads the position with `PositionRepository.lockByAccountIdAndSymbol`, so a second one waits and sees the new quantity. EXTERNAL has no positions row, so only the customer's position is locked.
 - Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup. Reads (`bestAsk`, `bestBid`, `snapshot`) go to `MatchingEngine` directly: its methods are `synchronized`, so a read never sees a match half done.
 - Lines at most 120 characters; imports in groups `java`, `javax`, `org`, `com`, `se` (statics first), sorted, a blank line between groups, unused ones removed. Checkstyle enforces these and fails the build.
 - Domain values that mirror a table row are records (`Account`, `OrderRow`, ...); `Order` is mutable because the engine fills it.
@@ -98,7 +99,7 @@ Step 5: Spring Boot REST API
 Step 6: money and shares out
 
 - [x] `POST /accounts/{id}/withdrawals`: cash back to the bank; only spendable cash can leave
-- [ ] `POST /accounts/{id}/transfers-out`: shares to another broker; only spendable shares can leave
+- [x] `POST /accounts/{id}/transfers-out`: shares to another broker; only spendable shares can leave
 
 Step 7: authentication with Spring Security
 

@@ -389,6 +389,42 @@ class BrokerTest {
         assertEquals(0, countPositions(external));
     }
 
+    // ---- Securities transfers out -----------------------------------------------
+
+    @Test
+    void transferSecuritiesOutWritesBalancedLedgerTransaction() throws SQLException {
+        long customer = broker.createAccount(AccountType.CUSTOMER, "ISK");
+        long external = externalAccountId();
+        String symbol = listInstrument();
+        broker.transferSecuritiesIn(customer, symbol, 100, 5_000_00, "EUROCLEAR-out-ledger-in");
+
+        long transactionId = broker.transferSecuritiesOut(customer, symbol, 30, "EUROCLEAR-out-ledger-1");
+
+        assertEquals("SECURITIES_TRANSFER_OUT", readTransactionColumn(transactionId, "type"));
+        assertEquals("EUROCLEAR-out-ledger-1", readTransactionColumn(transactionId, "external_reference"));
+        assertEquals(List.of(
+                new Entry(customer, symbol, -30),
+                new Entry(external, symbol, 30)), readEntries(transactionId));
+    }
+
+    @Test
+    void transferSecuritiesOutRejectsNonCustomerAccounts() throws SQLException {
+        long brokerAccount = broker.createAccount(AccountType.BROKER, "MiniBroker fees");
+        long external = externalAccountId();
+        String symbol = listInstrument();
+        long transactionsBefore = countRows("ledger_transactions");
+
+        IllegalArgumentException fromBroker = assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesOut(brokerAccount, symbol, 10, "EUROCLEAR-out-noncustomer-1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> broker.transferSecuritiesOut(external, symbol, 10, "EUROCLEAR-out-noncustomer-2"));
+
+        // The account is checked before the position, so the reason given is the right one.
+        assertEquals("Securities can only be transferred out of CUSTOMER accounts, not BROKER",
+                fromBroker.getMessage());
+        assertEquals(transactionsBefore, countRows("ledger_transactions"));
+    }
+
     // ---- Helpers ----------------------------------------------------------------
     // Read straight from the database, so the tests check what was actually stored.
     private static Account readAccount(long id) throws SQLException {

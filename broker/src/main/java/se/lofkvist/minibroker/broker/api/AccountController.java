@@ -50,6 +50,10 @@ class AccountController {
     record TransferInRequest(String symbol, long quantity, long cost, String externalReference) {
     }
 
+    // externalReference is Euroclear's transfer id.
+    record TransferOutRequest(String symbol, long quantity, String externalReference) {
+    }
+
     record LedgerTransactionCreated(long transactionId) {
     }
 
@@ -103,6 +107,15 @@ class AccountController {
     LedgerTransactionCreated withdraw(@PathVariable long accountId, @RequestBody WithdrawalRequest request)
             throws SQLException {
         long transactionId = broker.withdraw(accountId, request.amount(), request.externalReference());
+        return new LedgerTransactionCreated(transactionId);
+    }
+
+    @PostMapping("/{accountId}/transfers-out")
+    @ResponseStatus(HttpStatus.CREATED)
+    LedgerTransactionCreated transferOut(@PathVariable long accountId, @RequestBody TransferOutRequest request)
+            throws SQLException {
+        long transactionId = broker.transferSecuritiesOut(accountId, request.symbol(), request.quantity(),
+                request.externalReference());
         return new LedgerTransactionCreated(transactionId);
     }
 }
