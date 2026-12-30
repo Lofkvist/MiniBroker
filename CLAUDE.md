@@ -15,7 +15,7 @@ A small stock broker and exchange, built to learn Java and finance.
 - Style only: `./gradlew checkstyleMain checkstyleTest`; rules in `config/checkstyle/checkstyle.xml`
 - One module: `./gradlew :engine:test`, `./gradlew :broker:test`
 - Local database: `docker compose up -d` (Postgres on host port 5433)
-- Run the application: `./gradlew :broker:bootRun` (port 8080; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables.
+- Run the application: `./gradlew :broker:bootRun` (port 8080, Swagger UI at `/swagger-ui.html`; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables.
 - After a build, confirm tests actually ran: test result XML in `*/build/test-results/test/` must show `skipped="0"`.
 
 ## Rules
@@ -64,7 +64,7 @@ Code
 - A transaction that changes two accounts (a trade booking, a withdrawal) first locks both, lowest id first (`AccountRepository.lockAccounts`), before touching any other row, so such transactions on the same accounts queue instead of deadlocking.
 - A transaction that checks spendable shares and then removes them without an order (a transfer out) reads the position with `PositionRepository.lockByAccountIdAndSymbol`, so a second one waits and sees the new quantity. EXTERNAL has no positions row, so only the customer's position is locked.
 - Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup. Reads (`bestAsk`, `bestBid`, `snapshot`) go to `MatchingEngine` directly: its methods are `synchronized`, so a read never sees a match half done.
-- Lines at most 120 characters; imports in groups `java`, `javax`, `org`, `com`, `se` (statics first), sorted, a blank line between groups, unused ones removed. Checkstyle enforces these and fails the build.
+- Lines at most 120 characters; imports in groups `java`, `javax`, `io`, `org`, `com`, `se` (statics first), sorted, a blank line between groups, unused ones removed. Checkstyle enforces these and fails the build.
 - Domain values that mirror a table row are records (`Account`, `OrderRow`, ...); `Order` is mutable because the engine fills it.
 
 ## Working with the user
@@ -104,8 +104,8 @@ Step 6: money and shares out
 Step 7: presentable (goal: ready to show employers)
 
 - [x] Checkstyle in the build: line length, imports, braces
-- [ ] CI: GitHub Actions runs `./gradlew build` on every push; badge in the README
-- [ ] springdoc-openapi: Swagger UI listing every endpoint
+- [x] CI: GitHub Actions runs `./gradlew build` on every push; badge in the README
+- [x] springdoc-openapi: Swagger UI listing every endpoint
 - [ ] Dockerfile; `compose.yaml` starts Postgres and the broker with one command
 - [ ] README: what it is, architecture diagram, how to run, curl examples, design decisions
 

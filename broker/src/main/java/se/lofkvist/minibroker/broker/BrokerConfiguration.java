@@ -8,6 +8,9 @@ import java.util.List;
 
 import javax.sql.DataSource;
 
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.info.Info;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,6 +39,16 @@ import se.lofkvist.minibroker.engine.journal.JournalWriter;
 class BrokerConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(BrokerConfiguration.class);
+
+    // The heading of the generated API description at /v3/api-docs and of Swagger UI at
+    // /swagger-ui.html. The endpoints themselves are read from the controllers.
+    @Bean
+    OpenAPI openApi() {
+        return new OpenAPI().info(new Info()
+                .title("MiniBroker")
+                .description("A small stock broker and exchange. Money is in öre, quantities in shares.")
+                .version("0.1"));
+    }
 
     // The journal as found at startup, and the engine rebuilt from it by Replay.
     record RecoveredJournal(List<JournalRecord> records, List<Sequencer.Result> results, MatchingEngine engine) {

@@ -28,6 +28,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.postgresql:postgresql")
+    // Not in Spring Boot's BOM, so the version is set here: 3.x is the line for Boot 4.
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
