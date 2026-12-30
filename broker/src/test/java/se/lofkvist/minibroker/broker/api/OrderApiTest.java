@@ -11,6 +11,7 @@ import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,6 +49,13 @@ class OrderApiTest {
     DataSource dataSource;
 
     static long nextId = 1;
+
+    ApiAuth auth;
+
+    @BeforeEach
+    void logIn() {
+        auth = new ApiAuth(mockMvc);
+    }
 
     // ---- Placing orders ---------------------------------------------------------
 
@@ -261,10 +269,10 @@ class OrderApiTest {
     }
 
     @Test
-    void listingOrdersOfUnknownAccountReturns400() throws Exception {
+    void listingOrdersOfUnknownAccountReturns403() throws Exception {
         get("/accounts/999999/orders")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access denied"));
     }
 
     // ---- Reading one order ------------------------------------------------------
@@ -317,15 +325,16 @@ class OrderApiTest {
     // ---- Helpers ----------------------------------------------------------------
 
     private ResultActions get(String path) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.get(path));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.get(path), "GET", path));
     }
 
     private ResultActions post(String path, String json) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.post(path), "POST", path)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private ResultActions delete(String path) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.delete(path));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.delete(path), "DELETE", path));
     }
 
     // price is the JSON text of the price, so "null" leaves it out.

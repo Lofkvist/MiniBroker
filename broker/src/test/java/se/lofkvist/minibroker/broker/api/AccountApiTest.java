@@ -18,6 +18,7 @@ import java.util.concurrent.Future;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +53,13 @@ class AccountApiTest {
     DataSource dataSource;
 
     static long nextId = 1;
+
+    ApiAuth auth;
+
+    @BeforeEach
+    void logIn() {
+        auth = new ApiAuth(mockMvc);
+    }
 
     // ---- Accounts ---------------------------------------------------------------
 
@@ -103,12 +111,12 @@ class AccountApiTest {
     }
 
     @Test
-    void depositToUnknownAccountReturns400() throws Exception {
+    void depositToUnknownAccountReturns403() throws Exception {
         post("/accounts/999999/deposits", """
                 {"amount": 100000, "externalReference": "%s"}
                 """.formatted(reference()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access denied"));
     }
 
     @Test
@@ -217,10 +225,10 @@ class AccountApiTest {
     }
 
     @Test
-    void withdrawalFromUnknownAccountReturns400() throws Exception {
+    void withdrawalFromUnknownAccountReturns403() throws Exception {
         withdraw(999_999, 100, reference())
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access denied"));
     }
 
     @Test
@@ -404,12 +412,12 @@ class AccountApiTest {
     }
 
     @Test
-    void transferOutFromUnknownAccountReturns400() throws Exception {
+    void transferOutFromUnknownAccountReturns403() throws Exception {
         String symbol = createInstrument();
 
         transferOut(999_999, symbol, 1, reference())
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access denied"));
     }
 
     @Test
@@ -488,10 +496,10 @@ class AccountApiTest {
     }
 
     @Test
-    void readingUnknownAccountReturns400() throws Exception {
+    void readingUnknownAccountReturns403() throws Exception {
         get("/accounts/999999")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("No account with id 999999"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access denied"));
     }
 
     // ---- Helpers ----------------------------------------------------------------
@@ -537,7 +545,7 @@ class AccountApiTest {
     }
 
     private ResultActions get(String path) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.get(path));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.get(path), "GET", path));
     }
 
     private void placeOrder(long accountId, String symbol, String side, String price, long quantity)
@@ -549,7 +557,8 @@ class AccountApiTest {
     }
 
     private ResultActions post(String path, String json) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.post(path), "POST", path)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private long createCustomer() throws Exception {

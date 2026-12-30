@@ -7,7 +7,7 @@ A small stock broker and exchange, built to learn Java and finance.
 - Java 21, Gradle multi-module (Kotlin DSL)
 - `engine`: matching engine, journal and sequencer. Pure Java, no runtime dependencies.
 - `broker`: accounts, risk checks, double-entry ledger. A Spring Boot 4.2 application (`MiniBrokerApplication`); PostgreSQL via plain JDBC, Flyway migrations run by Spring Boot at startup.
-- Tests: JUnit, Testcontainers (needs Docker running) for the broker. `@SpringBootTest` tests import `TestcontainersConfiguration` (database and journal) and share one cached application context; API tests add `@AutoConfigureMockMvc`.
+- Tests: JUnit, Testcontainers (needs Docker running) for the broker. `@SpringBootTest` tests import `TestcontainersConfiguration` (database and journal) and share one cached application context; API tests add `@AutoConfigureMockMvc` and log in through `ApiAuth` (registers a customer, fetches tokens; the operator's for `POST /instruments`).
 
 ## Commands
 
@@ -16,7 +16,7 @@ A small stock broker and exchange, built to learn Java and finance.
 - One module: `./gradlew :engine:test`, `./gradlew :broker:test`
 - Local database: `docker compose up -d postgres` (Postgres on host port 5433)
 - Everything in containers: `docker compose up --build` (the broker image from `Dockerfile`, on port 8080; the journal in the `journal` volume)
-- Run the application: `./gradlew :broker:bootRun` (port 8080, Swagger UI at `/swagger-ui.html`; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables.
+- Run the application: `./gradlew :broker:bootRun` (port 8080, Swagger UI at `/swagger-ui.html`; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables. The JWT secret and operator password there are local defaults; the operator logs in as `operator`.
 - After a build, confirm tests actually ran: test result XML in `*/build/test-results/test/` must show `skipped="0"`.
 
 ## Rules
@@ -33,31 +33,33 @@ Errors
 - `IllegalStateException`: a broken invariant or a bug (a row that must exist is missing, a stopped sequencer).
 - `IOException`: journal I/O. A failed append stops the sequencer until restart. Input the journal or engine cannot take (a string over 65,535 bytes, a duplicate order id) is an `IllegalArgumentException` checked before anything is written: no sequence number, and the sequencer keeps running.
 - `SQLException`: let it propagate; CHECK and UNIQUE constraints are part of the validation.
-- Over HTTP (`ApiExceptionHandler`, RFC 9457 problem details): `IllegalArgumentException` is 400 with its message; a unique violation is 409 and other constraint violations 400, with fixed texts; `IOException` is 503; `IllegalStateException` and other database errors are 500 with a fixed text, logged in full.
+- Over HTTP (`ApiExceptionHandler`, RFC 9457 problem details): `IllegalArgumentException` is 400 with its message; a unique violation is 409 and other constraint violations 400, with fixed texts; `IOException` is 503; `IllegalStateException` and other database errors are 500 with a fixed text, logged in full. A failed login is 401 `Invalid username or password`; the security filters answer a missing or bad token with 401 `A valid bearer token is required` and a wrong role or someone else's account with 403 `Access denied` (`ProblemResponses`).
 - Messages: sentence case, no trailing period, include the offending value. Patterns:
   - Lookup: `No order with id 7`, `No instrument with symbol VOLV-B`
   - Rule: `Quantity must be positive, was 0`, `Cost must not be negative, was -5`
   - Wrong kind or state: `Only CUSTOMER accounts can place orders, not BROKER`
   - Shortfall: `Insufficient funds: order needs 1050 öre, spendable is 1000 öre`
-- A request for another account's order gets the same message as a missing one, so ids of other accounts are not revealed.
+- A request for another account's order gets the same message as a missing one, so ids of other accounts are not revealed. Likewise another user's account and a missing one both get 403 `Access denied`.
 
 Limits (so no sum can overflow a `long` or BIGINT, and no string can break the journal or a URL)
 - Orders: price at most 10^9 öre (`OrderRequest.MAX_PRICE`), quantity at most 10^9, `clientOrderId` at most 64 characters.
 - Deposits at most 10^10 öre per request: each one is also taken from the shared EXTERNAL account. Transfers in and out: quantity at most 10^9; transfers in, cost at most 10^18 öre.
+- Usernames: 3 to 32 characters of `a-z`, `0-9`, `.`, `_` and `-`. Passwords: 12 to 72 bytes in UTF-8 (BCrypt reads at most 72).
 - Symbols: at most 32 characters of `A-Z`, `0-9`, `.` and `-`, starting with a letter or digit.
 - JSON numbers with a fraction are rejected (`accept-float-as-int=false`), never rounded.
-- Clients open only CUSTOMER accounts (`Broker.openCustomerAccount`); EXTERNAL and BROKER accounts are the operator's (`createAccount`).
+- Clients open only CUSTOMER accounts (`Broker.openCustomerAccount`), owned by the user of the token; EXTERNAL and BROKER accounts have no owner (`createAccount`). Registration always gives a CUSTOMER; the one OPERATOR is saved at startup from `minibroker.operator.password`.
 
 Comments
 - `//` comments only. Say why, invariants, units, formats and contracts (who owns the transaction, what may be null); not what the next line does.
 - Update or delete a comment when the code it describes changes.
 - Tests: a class comment says what is shared between tests; `// ---- Section ---...` markers group tests; a short comment explains a non-obvious number.
-- Attack tests (`EngineAbuseTest`, `AbuseApiTest`, `DestructiveAbuseApiTest`, `LockOrderTest`) state the safe behaviour, so a failure is a weakness. A test that leaves the sequencer stopped or the EXTERNAL account unusable goes in `DestructiveAbuseApiTest`, which gets a fresh context per test.
+- Attack tests (`EngineAbuseTest`, `AbuseApiTest`, `DestructiveAbuseApiTest`, `SecurityApiTest`, `LockOrderTest`) state the safe behaviour, so a failure is a weakness. A test that leaves the sequencer stopped or the EXTERNAL account unusable goes in `DestructiveAbuseApiTest`, which gets a fresh context per test.
 
 Code
-- SQL lives in repositories; `Broker` and `Reconciler` own connections and transactions.
-- Beans are declared explicitly with `@Bean` methods in `BrokerConfiguration`, not by annotating classes for scanning. Startup recovery (replay, then reconcile) runs while the beans are created, so it finishes before the HTTP port opens.
-- The exception: controllers (`@RestController`) and `ApiExceptionHandler` (`@RestControllerAdvice`) in `broker.api` are found by component scanning. Controllers only translate HTTP to `Broker` calls; validation and rules stay in `Broker`.
+- SQL lives in repositories; `Broker`, `Reconciler`, `Users` and `AccountAccess` own connections and transactions.
+- Beans are declared explicitly with `@Bean` methods in `BrokerConfiguration`, and the security beans in `security.SecurityConfiguration`, not by annotating classes for scanning. Startup recovery (replay, then reconcile) runs while the beans are created, so it finishes before the HTTP port opens.
+- The exception: controllers (`@RestController`) and `ApiExceptionHandler` (`@RestControllerAdvice`) in `broker.api` are found by component scanning. Controllers only translate HTTP to `Broker` calls; validation and rules stay in `Broker` and `Users`.
+- Security: stateless HS256 JWTs (`sub` the user id, `role` CUSTOMER or OPERATOR, valid 3600 s), checked by the resource server filter. Access rules live in `SecurityConfiguration`, not on controller methods: every path under `/accounts/{accountId}` passes `AccountAccess.owns`, so a new account endpoint is covered without an annotation.
 - JSON request and response types are small records nested in their controller, so the HTTP format does not depend on internal classes. Money in JSON is öre, as everywhere.
 - Library versions come from Spring Boot's BOM; declare dependencies without a version unless Boot does not manage them.
 - Every multi-step write: `setAutoCommit(false)`, then `commit()`, or `rollback()` and rethrow on `SQLException | RuntimeException`.
@@ -111,8 +113,9 @@ Step 7: presentable
 
 Step 8: authentication with Spring Security
 
-- [ ] Customers log in once and get a JWT, then reach only their own accounts and orders
-- [ ] An operator role for creating instruments
+- [x] Customers log in once and get a JWT, then reach only their own accounts and orders
+- [x] An operator role for creating instruments
+- [x] Swagger UI's Authorize button for the bearer token
 
 Step 9: the performance story (durable and fast)
 

@@ -34,6 +34,16 @@ class ApiDocsTest {
     }
 
     @Test
+    void apiDescriptionDeclaresTheBearerToken() throws Exception {
+        // What Swagger UI's Authorize button is built from.
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.securitySchemes.bearer.type").value("http"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearer.scheme").value("bearer"))
+                .andExpect(jsonPath("$.security[0].bearer").exists());
+    }
+
+    @Test
     void swaggerUiPageIsServed() throws Exception {
         mockMvc.perform(get("/swagger-ui/index.html"))
                 .andExpect(status().isOk());

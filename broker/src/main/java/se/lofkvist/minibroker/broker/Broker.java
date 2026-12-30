@@ -103,25 +103,29 @@ public class Broker {
         }
     }
 
-    // Opening an account at a customer's request. EXTERNAL and BROKER accounts belong to
-    // the operator, who creates them with createAccount.
-    public long openCustomerAccount(AccountType type, String label) throws SQLException {
+    // Opening an account at a customer's request; the account belongs to that user.
+    // EXTERNAL and BROKER accounts belong to the operator, who creates them with
+    // createAccount.
+    public long openCustomerAccount(long ownerUserId, AccountType type, String label) throws SQLException {
         if (type == null) {
             throw new IllegalArgumentException("Account type must not be null");
         }
         if (type != AccountType.CUSTOMER) {
             throw new IllegalArgumentException("Only CUSTOMER accounts can be opened, not " + type);
         }
-        return createAccount(type, label);
+        try (Connection conn = dataSource.getConnection()) {
+            return accountRepository.insertAccount(conn, type, label, ownerUserId);
+        }
     }
 
+    // An account with no owner: no client can reach it over HTTP.
     public long createAccount(AccountType type, String label) throws SQLException {
         if (type == null) {
             throw new IllegalArgumentException("Account type must not be null");
         }
 
         try (Connection conn = dataSource.getConnection()) {
-            return accountRepository.insertAccount(conn, type, label);
+            return accountRepository.insertAccount(conn, type, label, null);
         }
     }
 

@@ -4,22 +4,27 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import se.lofkvist.minibroker.broker.domain.Account;
 import se.lofkvist.minibroker.broker.domain.AccountType;
 
 public class AccountRepository {
 
-    // Returns the generated account_id.
-    public long insertAccount(Connection conn, AccountType type, String label) throws SQLException {
-        String sql = "INSERT INTO accounts (account_type, label, cash, reserved_cash) "
-                + "VALUES (?, ?, 0, 0) RETURNING account_id";
+    // Returns the generated account_id. ownerUserId is null for accounts nobody owns:
+    // EXTERNAL and BROKER always, a CHECK constraint makes sure.
+    public long insertAccount(Connection conn, AccountType type, String label, Long ownerUserId)
+            throws SQLException {
+        String sql = "INSERT INTO accounts (account_type, label, cash, reserved_cash, owner_user_id) "
+                + "VALUES (?, ?, 0, 0, ?) RETURNING account_id";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, type.name());
             ps.setString(2, label);
+            ps.setObject(3, ownerUserId, Types.BIGINT);
 
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
@@ -49,6 +54,27 @@ public class AccountRepository {
 
                 Account account = new Account(id, type, label, cash, reservedCash, createdAt);
                 return Optional.of(account);
+            }
+        }
+    }
+
+    // Empty if there is no such account, or nobody owns it (EXTERNAL, BROKER).
+    public OptionalLong findOwnerUserId(Connection conn, long accountId) throws SQLException {
+        String sql = "SELECT owner_user_id FROM accounts WHERE account_id = ?";
+
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, accountId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return OptionalLong.empty();
+                }
+                long owner = rs.getLong("owner_user_id");
+                // getLong gives 0 for NULL; wasNull tells the two apart.
+                if (rs.wasNull()) {
+                    return OptionalLong.empty();
+                }
+                return OptionalLong.of(owner);
             }
         }
     }

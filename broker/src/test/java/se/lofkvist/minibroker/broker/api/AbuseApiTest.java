@@ -18,6 +18,7 @@ import java.util.concurrent.Future;
 
 import javax.sql.DataSource;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +53,13 @@ class AbuseApiTest {
     DataSource dataSource;
 
     static long nextId = 1;
+
+    ApiAuth auth;
+
+    @BeforeEach
+    void logIn() {
+        auth = new ApiAuth(mockMvc);
+    }
 
     // ---- Numbers that overflow --------------------------------------------------
 
@@ -278,11 +286,12 @@ class AbuseApiTest {
     }
 
     private ResultActions get(String path) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.get(path));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.get(path), "GET", path));
     }
 
     private ResultActions post(String path, String json) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.post(path), "POST", path)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     // price is the JSON text of the price, so "null" leaves it out.

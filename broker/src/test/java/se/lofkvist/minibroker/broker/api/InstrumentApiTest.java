@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,7 +21,8 @@ import se.lofkvist.minibroker.broker.TestcontainersConfiguration;
 
 // Creating and reading instruments through MockMvc: the full application, with requests handed to the
 // controllers in memory instead of over a network socket. Shares the application context,
-// and so the database, with the other API tests; each test uses a fresh symbol.
+// and so the database, with the other API tests; each test uses a fresh symbol. Creating
+// needs the operator's token; reading is public.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -30,6 +32,13 @@ class InstrumentApiTest {
     MockMvc mockMvc;
 
     static long nextId = 1;
+
+    ApiAuth auth;
+
+    @BeforeEach
+    void logIn() {
+        auth = new ApiAuth(mockMvc);
+    }
 
     @Test
     void createdInstrumentReturns201WithItsLocation() throws Exception {
@@ -62,7 +71,8 @@ class InstrumentApiTest {
 
     @Test
     void malformedJsonReturns400() throws Exception {
-        mockMvc.perform(post("/instruments").contentType(MediaType.APPLICATION_JSON).content("{\"symbol\": "))
+        mockMvc.perform(ApiAuth.bearer(post("/instruments"), auth.operatorToken())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"symbol\": "))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
     }
@@ -100,6 +110,7 @@ class InstrumentApiTest {
         String body = """
                 {"symbol": "%s", "name": "Test instrument", "tickSize": %d, "lotSize": %d}
                 """.formatted(symbol, tickSize, lotSize);
-        return mockMvc.perform(post("/instruments").contentType(MediaType.APPLICATION_JSON).content(body));
+        return mockMvc.perform(ApiAuth.bearer(post("/instruments"), auth.operatorToken())
+                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 }

@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,8 +21,8 @@ import se.lofkvist.minibroker.broker.domain.AccountType;
 import se.lofkvist.minibroker.broker.domain.AccountView;
 
 // Accounts, their cash and positions, and what arrives into them from outside: bank
-// deposits and securities transfers. The account id in the path is trusted; there is no
-// authentication yet.
+// deposits and securities transfers. SecurityConfiguration lets a request through to an
+// account only if the logged-in user owns it.
 @RestController
 @RequestMapping("/accounts")
 class AccountController {
@@ -68,8 +69,11 @@ class AccountController {
     }
 
     @PostMapping
-    ResponseEntity<AccountCreated> create(@RequestBody CreateAccountRequest request) throws SQLException {
-        long accountId = broker.openCustomerAccount(request.type(), request.label());
+    ResponseEntity<AccountCreated> create(@RequestBody CreateAccountRequest request, Authentication authentication)
+            throws SQLException {
+        // The token's subject is the user id; the new account belongs to that user.
+        long ownerUserId = Long.parseLong(authentication.getName());
+        long accountId = broker.openCustomerAccount(ownerUserId, request.type(), request.label());
         return ResponseEntity.created(URI.create("/accounts/" + accountId)).body(new AccountCreated(accountId));
     }
 

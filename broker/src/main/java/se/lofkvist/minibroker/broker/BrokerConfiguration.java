@@ -8,8 +8,11 @@ import java.util.List;
 
 import javax.sql.DataSource;
 
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,15 +42,26 @@ import se.lofkvist.minibroker.engine.journal.JournalWriter;
 class BrokerConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(BrokerConfiguration.class);
+    private static final String BEARER_SCHEME = "bearer";
 
     // The heading of the generated API description at /v3/api-docs and of Swagger UI at
-    // /swagger-ui.html. The endpoints themselves are read from the controllers.
+    // /swagger-ui.html. The endpoints themselves are read from the controllers. The bearer
+    // scheme gives Swagger UI its Authorize button: a token pasted there is sent with
+    // every request made from the page.
     @Bean
     OpenAPI openApi() {
-        return new OpenAPI().info(new Info()
-                .title("MiniBroker")
-                .description("A small stock broker and exchange. Money is in öre, quantities in shares.")
-                .version("0.1"));
+        return new OpenAPI()
+                .info(new Info()
+                        .title("MiniBroker")
+                        .description("A small stock broker and exchange. Money is in öre, quantities in shares. "
+                                + "Register at POST /users, get a token at POST /auth/token, then press "
+                                + "Authorize and paste it.")
+                        .version("0.1"))
+                .components(new Components().addSecuritySchemes(BEARER_SCHEME, new SecurityScheme()
+                        .type(SecurityScheme.Type.HTTP)
+                        .scheme("bearer")
+                        .bearerFormat("JWT")))
+                .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME));
     }
 
     // The journal as found at startup, and the engine rebuilt from it by Replay.

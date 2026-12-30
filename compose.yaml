@@ -27,6 +27,8 @@ services:
       MINIBROKER_DB_URL: jdbc:postgresql://postgres:5432/minibroker
       MINIBROKER_DB_USER: minibroker
       MINIBROKER_DB_PASSWORD: minibroker # local development only
+      MINIBROKER_JWT_SECRET: compose-development-secret-not-for-production # local development only
+      MINIBROKER_OPERATOR_PASSWORD: local-operator-password # local development only
     ports:
       - "8080:8080"
     volumes:

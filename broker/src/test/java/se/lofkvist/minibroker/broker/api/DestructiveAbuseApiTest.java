@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -84,10 +85,18 @@ class DestructiveAbuseApiTest {
                 () -> assertEquals(201, afterwards, "an ordinary deposit made afterwards"));
     }
 
+    ApiAuth auth;
+
+    @BeforeEach
+    void logIn() {
+        auth = new ApiAuth(mockMvc);
+    }
+
     // ---- Helpers ----------------------------------------------------------------
 
     private ResultActions post(String path, String json) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.post(path), "POST", path)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     // A BUY LIMIT at 100.

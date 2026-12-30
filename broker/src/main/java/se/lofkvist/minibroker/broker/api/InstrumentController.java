@@ -19,7 +19,7 @@ import se.lofkvist.minibroker.engine.OrderBook.BookSnapshot;
 import se.lofkvist.minibroker.engine.OrderBook.PriceLevel;
 
 // Instruments: listing them for trading, reading them, and their order books. Listing is an
-// operator task; there is no authentication yet.
+// operator task; reading is open to anyone.
 @RestController
 @RequestMapping("/instruments")
 class InstrumentController {

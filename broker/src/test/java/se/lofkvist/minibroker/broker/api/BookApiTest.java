@@ -3,6 +3,7 @@ package se.lofkvist.minibroker.broker.api;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +36,13 @@ class BookApiTest {
     MockMvc mockMvc;
 
     static long nextId = 1;
+
+    ApiAuth auth;
+
+    @BeforeEach
+    void logIn() {
+        auth = new ApiAuth(mockMvc);
+    }
 
     // ---- Reading the book -------------------------------------------------------
 
@@ -154,15 +162,16 @@ class BookApiTest {
     }
 
     private ResultActions get(String path) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.get(path));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.get(path), "GET", path));
     }
 
     private ResultActions post(String path, String json) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.post(path).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.post(path), "POST", path)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private ResultActions delete(String path) throws Exception {
-        return mockMvc.perform(MockMvcRequestBuilders.delete(path));
+        return mockMvc.perform(auth.withToken(MockMvcRequestBuilders.delete(path), "DELETE", path));
     }
 
     // price is the JSON text of the price, so "null" leaves it out.
