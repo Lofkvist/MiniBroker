@@ -14,7 +14,8 @@ A small stock broker and exchange, built to learn Java and finance.
 - Build and run all tests: `./gradlew build` (includes Checkstyle)
 - Style only: `./gradlew checkstyleMain checkstyleTest`; rules in `config/checkstyle/checkstyle.xml`
 - One module: `./gradlew :engine:test`, `./gradlew :broker:test`
-- Local database: `docker compose up -d` (Postgres on host port 5433)
+- Local database: `docker compose up -d postgres` (Postgres on host port 5433)
+- Everything in containers: `docker compose up --build` (the broker image from `Dockerfile`, on port 8080; the journal in the `journal` volume)
 - Run the application: `./gradlew :broker:bootRun` (port 8080, Swagger UI at `/swagger-ui.html`; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables.
 - After a build, confirm tests actually ran: test result XML in `*/build/test-results/test/` must show `skipped="0"`.
 
@@ -101,27 +102,37 @@ Step 6: money and shares out
 - [x] `POST /accounts/{id}/withdrawals`: cash back to the bank; only spendable cash can leave
 - [x] `POST /accounts/{id}/transfers-out`: shares to another broker; only spendable shares can leave
 
-Step 7: presentable (goal: ready to show employers)
+Step 7: presentable
 
 - [x] Checkstyle in the build: line length, imports, braces
 - [x] CI: GitHub Actions runs `./gradlew build` on every push; badge in the README
 - [x] springdoc-openapi: Swagger UI listing every endpoint
-- [ ] Dockerfile; `compose.yaml` starts Postgres and the broker with one command
-- [ ] README: what it is, architecture diagram, how to run, curl examples, design decisions
+- [x] Dockerfile; `compose.yaml` starts Postgres and the broker with one command
 
 Step 8: authentication with Spring Security
 
-- [ ] Customers log in (HTTP Basic, BCrypt) and reach only their own accounts and orders
+- [ ] Customers log in once and get a JWT, then reach only their own accounts and orders
 - [ ] An operator role for creating instruments
 
-Step 9: performance and operations
+Step 9: the performance story (durable and fast)
 
-- [ ] JMH benchmarks: engine throughput and latency percentiles, journal fsync cost; numbers in the README
+- [ ] Measure first: JMH for the engine, the journal and the whole chain; latency percentiles (p50, p99, p99.9) with HdrHistogram; on Linux, since `force()` on macOS does not always reach the disk
+- [ ] Load test over HTTP with many simulated users, security included
+- [ ] Group commit in the journal: one fsync for every order waiting, each order still on disk before it is matched
+- [ ] Measure again; before and after numbers in the README
+- [ ] Optional: one thread owns the engine and reads orders from a queue, instead of `synchronized`
+
+Step 10: operations
+
 - [ ] Spring Boot Actuator: health check and metrics
+
+Step 11: README, last, once the features are in
+
+- [ ] What it is, architecture diagram, how to run, curl examples, design decisions, performance numbers, how it was built
 
 Later
 
 - Rate limits per client
-- Group commit for the journal; revisit `synchronized` with the benchmark numbers
+- Market surveillance: wash trades, spoofing
 - Kafka between engine and broker
 - Snapshots of the books, so replay starts from the latest snapshot; the trade id counter then comes from the snapshot

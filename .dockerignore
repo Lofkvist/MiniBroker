@@ -1,0 +1,7 @@
+# Kept out of the build context: build output, local data and editor settings.
+.git
+.gradle
+**/build
+**/data
+.claude
+.vscode

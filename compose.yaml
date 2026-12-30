@@ -1,5 +1,7 @@
-# Local development database for MiniBroker.
-# Start: docker compose up -d    Stop: docker compose down    Wipe data: docker compose down -v
+# MiniBroker and its database.
+# Everything:          docker compose up --build    (API and Swagger UI on http://localhost:8080)
+# Database only:       docker compose up -d postgres   (for ./gradlew :broker:bootRun)
+# Stop: docker compose down    Wipe the database and the journal: docker compose down -v
 services:
   postgres:
     image: postgres:17
@@ -18,5 +20,22 @@ services:
       timeout: 5s
       retries: 15
 
+  broker:
+    build: .
+    environment:
+      # Inside compose the database is reached by its service name, on its own port.
+      MINIBROKER_DB_URL: jdbc:postgresql://postgres:5432/minibroker
+      MINIBROKER_DB_USER: minibroker
+      MINIBROKER_DB_PASSWORD: minibroker # local development only
+    ports:
+      - "8080:8080"
+    volumes:
+      # The journal must survive restarts: replay rebuilds the order books from it.
+      - journal:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  journal:
