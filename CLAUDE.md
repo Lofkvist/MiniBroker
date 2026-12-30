@@ -101,21 +101,27 @@ Step 6: money and shares out
 - [x] `POST /accounts/{id}/withdrawals`: cash back to the bank; only spendable cash can leave
 - [x] `POST /accounts/{id}/transfers-out`: shares to another broker; only spendable shares can leave
 
-Step 7: authentication with Spring Security
-
-- [ ] Customers log in and reach only their own accounts and orders
-- [ ] An operator role for creating instruments
-- [ ] Rate limits per client
-
-Quick wins, any time
+Step 7: presentable (goal: ready to show employers)
 
 - [x] Checkstyle in the build: line length, imports, braces
-- [ ] CI: GitHub Actions runs `./gradlew build` on every push
-- [ ] Spring Boot Actuator: health check and metrics
+- [ ] CI: GitHub Actions runs `./gradlew build` on every push; badge in the README
 - [ ] springdoc-openapi: Swagger UI listing every endpoint
+- [ ] Dockerfile; `compose.yaml` starts Postgres and the broker with one command
+- [ ] README: what it is, architecture diagram, how to run, curl examples, design decisions
+
+Step 8: authentication with Spring Security
+
+- [ ] Customers log in (HTTP Basic, BCrypt) and reach only their own accounts and orders
+- [ ] An operator role for creating instruments
+
+Step 9: performance and operations
+
+- [ ] JMH benchmarks: engine throughput and latency percentiles, journal fsync cost; numbers in the README
+- [ ] Spring Boot Actuator: health check and metrics
 
 Later
 
-- Benchmarks: journal throughput, fsync cost, group commit; revisit `synchronized` here
+- Rate limits per client
+- Group commit for the journal; revisit `synchronized` with the benchmark numbers
 - Kafka between engine and broker
 - Snapshots of the books, so replay starts from the latest snapshot; the trade id counter then comes from the snapshot

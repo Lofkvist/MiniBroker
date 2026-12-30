@@ -1,0 +1,37 @@
+# Builds and tests every push and pull request: compile, Checkstyle, and all tests.
+# The broker tests start PostgreSQL with Testcontainers, using the runner's Docker.
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: ./gradlew build
+
+      # A test that silently skips (for example without Docker) must not pass as green.
+      - name: Check that no test was skipped
+        run: |
+          if grep -l 'skipped="[1-9]' */build/test-results/test/*.xml; then
+            echo "Some tests were skipped"
+            exit 1
+          fi
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: '*/build/reports/tests/test/'
