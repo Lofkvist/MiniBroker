@@ -7,6 +7,10 @@ shares through a REST API. Orders are matched by an in-memory matching engine an
 double-entry ledger in PostgreSQL. Every order is written to a journal before it is matched, so the
 system recovers its exact state after a crash.
 
+> **Demo system.** All money and shares are simulated. Deposits stand in for transfers from a bank or
+> payment provider; the ledger books them against an account that represents the bank, as a real broker
+> would.
+
 ## Features
 
 - **Matching engine**: price-time priority; LIMIT, MARKET, IOC and FOK orders; one order book per instrument.
@@ -92,6 +96,7 @@ send these requests for you.
 
 - Performance: latency benchmarks (JMH, HdrHistogram), HTTP load tests, group commit in the journal
 - Operations: health checks and metrics with Spring Boot Actuator
+- Market maker: a bot that quotes buy and sell orders through the public API, so orders find a counterparty
 - Market surveillance: detection of wash trades and spoofing
 
 ## License

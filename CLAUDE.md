@@ -137,6 +137,8 @@ Step 11: README, last, once the features are in
 
 Later
 
+- Market maker bot: its own CUSTOMER account and login, quotes bids and asks around a reference price through
+  the REST API, so a visitor's order trades; no shortcuts into the engine
 - Rate limits per client
 - Market surveillance: wash trades, spoofing
 - Kafka between engine and broker
