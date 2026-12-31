@@ -7,6 +7,7 @@ A small stock broker and exchange, built to learn Java and finance.
 - Java 21, Gradle multi-module (Kotlin DSL)
 - `engine`: matching engine, journal and sequencer. Pure Java, no runtime dependencies.
 - `broker`: accounts, risk checks, double-entry ledger. A Spring Boot 4.2 application (`MiniBrokerApplication`); PostgreSQL via plain JDBC, Flyway migrations run by Spring Boot at startup.
+- `benchmarks`: JMH benchmarks of the engine, run only in a Linux container; what they measure and how to compare runs is in `benchmarks/README.md`.
 - Tests: JUnit, Testcontainers (needs Docker running) for the broker. `@SpringBootTest` tests import `TestcontainersConfiguration` (database and journal) and share one cached application context; API tests add `@AutoConfigureMockMvc` and log in through `ApiAuth` (registers a customer, fetches tokens; the operator's for `POST /instruments`).
 
 ## Commands
@@ -17,6 +18,7 @@ A small stock broker and exchange, built to learn Java and finance.
 - Local database: `docker compose up -d postgres` (Postgres on host port 5433)
 - Everything in containers: `docker compose up --build` (the broker image from `Dockerfile`, on port 8080; the journal in the `journal` volume)
 - Run the application: `./gradlew :broker:bootRun` (port 8080, Swagger UI at `/swagger-ui.html`; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables. The JWT secret and operator password there are local defaults; the operator logs in as `operator`.
+- Benchmarks: `benchmarks/run.sh <label>` (about 15 minutes, results in `benchmarks/results/`); `--quick` only checks that they work
 - After a build, confirm tests actually ran: test result XML in `*/build/test-results/test/` must show `skipped="0"`.
 
 ## Rules

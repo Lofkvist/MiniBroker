@@ -5,3 +5,5 @@
 **/data
 .claude
 .vscode
+# Results are not part of the benchmark image.
+benchmarks/results

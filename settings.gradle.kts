@@ -1,3 +1,3 @@
 rootProject.name = "minibroker"
 
-include("engine", "broker")
+include("engine", "broker", "benchmarks")
