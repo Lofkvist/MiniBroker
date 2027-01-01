@@ -13,7 +13,7 @@ on disk before it can trade, so a crash loses no trade. All money and shares are
 | | One flush per order | Group commit |
 |---|---|---|
 | Orders per second, 64 customers | *to be measured* | *in development* |
-| Latency p50 / p99, one customer | *to be measured* | *in development* |
+| Mean time per order, 64 customers | *to be measured* | *in development* |
 
 The benchmarks use JMH in a Linux container and will run on AWS. Method: [benchmarks](benchmarks/README.md).
 

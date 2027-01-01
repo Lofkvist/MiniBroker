@@ -32,12 +32,15 @@ import se.lofkvist.minibroker.engine.Trade;
 //
 // Average time only: one operation is close to the resolution of the system clock, so
 // percentiles of single operations would mostly show the clock.
+//
+// Many forks, because placeAndCancel in a long queue settles at a different speed in
+// some JVMs (267 or 445 ns): more iterations in one JVM would not show it.
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 @Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(5)
+@Fork(10)
 public class EngineBenchmark {
 
     private static final int LEVELS = 100;

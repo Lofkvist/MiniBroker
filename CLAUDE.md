@@ -18,7 +18,7 @@ A small stock broker and exchange, built to learn Java and finance.
 - Local database: `docker compose up -d postgres` (Postgres on host port 5433)
 - Everything in containers: `docker compose up --build` (the broker image from `Dockerfile`, on port 8080; the journal in the `journal` volume)
 - Run the application: `./gradlew :broker:bootRun` (port 8080, Swagger UI at `/swagger-ui.html`; the journal is `broker/data/journal.bin`). Settings in `broker/src/main/resources/application.properties`, overridable by `MINIBROKER_*` environment variables. The JWT secret and operator password there are local defaults; the operator logs in as `operator`.
-- Benchmarks: `benchmarks/run.sh <label>` (about 15 minutes, results in `benchmarks/results/`); `--quick` only checks that they work
+- Benchmarks: `benchmarks/run.sh <label>` (about 20 minutes, results in `benchmarks/results/`); `--quick` only checks that they work
 - After a build, confirm tests actually ran: test result XML in `*/build/test-results/test/` must show `skipped="0"`.
 
 ## Rules

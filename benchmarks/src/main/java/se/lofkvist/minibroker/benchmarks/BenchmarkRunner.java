@@ -43,7 +43,8 @@ public final class BenchmarkRunner {
                 // Fixed, because the JVM otherwise picks both from the size of the machine.
                 .jvmArgsAppend("-Xms1g", "-Xmx1g", "-XX:+UseG1GC",
                         "-D" + BenchmarkFiles.DIRECTORY_PROPERTY + "=" + dataDirectory)
-                .addProfiler(GCProfiler.class);
+                .addProfiler(GCProfiler.class)
+                .addProfiler(OrderLatency.class);
         if (quick) {
             options.forks(1).warmupIterations(1).warmupTime(TimeValue.seconds(1))
                     .measurementIterations(1).measurementTime(TimeValue.seconds(1));

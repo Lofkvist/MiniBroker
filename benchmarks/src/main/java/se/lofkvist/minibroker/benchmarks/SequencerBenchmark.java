@@ -41,6 +41,7 @@ import se.lofkvist.minibroker.engine.journal.JournalWriter;
 // Sequencer, journal and engine together: one operation is one order, from submit until
 // it is on disk and matched. HTTP and PostgreSQL are not included.
 @State(Scope.Benchmark)
+@BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
 @Warmup(iterations = 3, time = 2)
 @Measurement(iterations = 5, time = 4)
@@ -62,6 +63,7 @@ public class SequencerBenchmark {
         @Param({"1", "8", "64"})
         public int customers;
 
+        private final long[] latencies = new long[BATCH];
         private ExecutorService threads;
 
         @Setup(Level.Trial)
@@ -83,38 +85,39 @@ public class SequencerBenchmark {
         sequencer = new Sequencer(journal, engine, 1);
     }
 
-    // The latency of an order that never waits for another one.
-    @Benchmark
-    @BenchmarkMode(Mode.SampleTime)
-    public Sequencer.OrderResult submitAlone() throws IOException {
-        return submitNext();
-    }
-
     // Orders per millisecond of wall-clock time: the batch is done when its last order is.
+    // OrderLatency adds the time each order took, including the wait for other customers.
+    // A customer sends the next order when the previous one is done, so this is the
+    // latency at full load, not at a fixed order rate.
+    // The batch size limits the longest wait, since the sequencer's lock is not fair:
+    // changing BATCH makes results incomparable with earlier ones.
+    //
     // Not JMH's @Threads, which adds up a rate per thread: threads that starve behind the
     // sequencer's lock then make the sum higher than the number of orders processed.
     @Benchmark
-    @BenchmarkMode(Mode.Throughput)
     @OperationsPerInvocation(BATCH)
-    public void submitConcurrently(Customers customers) throws InterruptedException, ExecutionException {
-        AtomicInteger left = new AtomicInteger(BATCH);
+    public void submit(Customers customers) throws InterruptedException, ExecutionException {
+        AtomicInteger next = new AtomicInteger();
         Callable<Void> customer = () -> {
-            while (left.getAndDecrement() > 0) {
+            for (int i = next.getAndIncrement(); i < BATCH; i = next.getAndIncrement()) {
+                long start = System.nanoTime();
                 submitNext();
+                customers.latencies[i] = System.nanoTime() - start;
             }
             return null;
         };
         for (Future<Void> done : customers.threads.invokeAll(Collections.nCopies(customers.customers, customer))) {
             done.get();
         }
+        OrderLatency.record(customers.latencies);
     }
 
     // Sells and buys in turn at one price, so every order trades sooner or later and only
     // orders submitted at the same moment can rest.
-    private Sequencer.OrderResult submitNext() throws IOException {
+    private void submitNext() throws IOException {
         long orderId = nextOrderId.getAndIncrement();
         Side side = orderId % 2 == 1 ? Side.SELL : Side.BUY;
-        return sequencer.submit(BenchmarkOrders.order(orderId, side, OrderType.LIMIT, BenchmarkOrders.PRICE));
+        sequencer.submit(BenchmarkOrders.order(orderId, side, OrderType.LIMIT, BenchmarkOrders.PRICE));
     }
 
     // Every submitted order must be in the journal, and the book must have stayed small.

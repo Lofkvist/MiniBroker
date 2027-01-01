@@ -5,7 +5,7 @@ Measures the matching engine, the journal and the sequencer with
 container on the same Java runtime image as the broker.
 
 ```bash
-BENCHMARK_MACHINE="<hardware>" benchmarks/run.sh <label>        # full run, about 15 minutes
+BENCHMARK_MACHINE="<hardware>" benchmarks/run.sh <label>        # full run, about 20 minutes
 benchmarks/run.sh <label> --quick                               # does it work? not a measurement
 benchmarks/run.sh <label> --include Journal                     # only matching benchmarks
 ```
@@ -20,8 +20,15 @@ benchmarks/run.sh <label> --include Journal                     # only matching 
 | `JournalBenchmark.append` | One order written to the journal and flushed to disk |
 | `JournalBenchmark.writeAndForce` | The same bytes without the journal's code: the least an append can cost |
 | `JournalBenchmark.write` | The same bytes without the flush |
-| `SequencerBenchmark.submitAlone` | One order journaled and matched, with no other orders waiting |
-| `SequencerBenchmark.submitConcurrently` | Orders per millisecond with 1, 8 and 64 customers at once |
+| `SequencerBenchmark.submit` | One order journaled and matched, with 1, 8 and 64 customers sending at once |
+
+`SequencerBenchmark.submit` gives orders per millisecond and, as `latency`, how long each order took
+including the wait for other customers. Every customer sends the next order as soon as the previous one is
+done, so this is the latency at full load.
+
+Read the latency percentiles with care. The sequencer's lock is not fair: one customer can take it again and
+again while the others wait. The median then shows the lucky orders, and the longest waits are cut off by the
+end of the batch of 2,000 orders, so they are at least this long. Compare means first.
 
 HTTP, security and PostgreSQL are not included. The order mix is synthetic, not market data.
 
