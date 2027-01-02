@@ -1,0 +1,18 @@
+{
+  "label": "baseline-3",
+  "startedAt": "2027-01-02T00:17:49.894119659Z",
+  "gitCommit": "6a28ea3ab0e232e712f43e706066a4571f1e6a47",
+  "uncommittedFiles": "",
+  "machine": "EC2 c7i-flex.large, 20 GB gp3, eu-north-1",
+  "dockerHost": "Ubuntu 24.04.5 LTS",
+  "os": "Linux 7.0.0-1021-aws",
+  "architecture": "amd64",
+  "cpu": "Intel(R) Xeon(R) Platinum 8488C",
+  "processors": "2",
+  "memoryBytes": "3997343744",
+  "fileSystem": "ext4",
+  "java": "Eclipse Adoptium 21.0.13.1+2-LTS",
+  "loadAverageBefore": "1.79052734375",
+  "finishedAt": "2027-01-02T00:36:54.545194840Z",
+  "loadAverageAfter": "1.689453125"
+}

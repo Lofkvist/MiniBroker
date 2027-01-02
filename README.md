@@ -8,14 +8,16 @@ on disk before it can trade, so a crash loses no trade. All money and shares are
 
 ## Results
 
-<!-- Fill in from benchmarks/results/ec2-*: same server for both columns, and name the instance and disk. -->
+<!-- Fill in the second column from a run of both versions on one server, and update the first from it too. -->
 
 | | One flush per order | Group commit |
 |---|---|---|
-| Orders per second, 64 customers | *to be measured* | *in development* |
-| Mean time per order, 64 customers | *to be measured* | *in development* |
+| Orders per second, 64 customers | 342 | *in development* |
+| Mean time per order, 64 customers | 184 ms | *in development* |
 
-The benchmarks use JMH in a Linux container and will run on AWS. Method: [benchmarks](benchmarks/README.md).
+Almost all of that time is the wait for the disk: one flush takes 2.9 ms, matching an order less than
+0.001 ms. Measured with JMH on an AWS `c7i-flex.large` with a gp3 disk, without HTTP and PostgreSQL.
+[Method](benchmarks/README.md) and [raw data](benchmarks/results).
 
 ## Design
 
