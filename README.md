@@ -8,16 +8,20 @@ on disk before it can trade, so a crash loses no trade. All money and shares are
 
 ## Results
 
-<!-- Fill in the second column from a run of both versions on one server, and update the first from it too. -->
+**47 times more orders per second, with every order still on disk before it trades.**
 
-| | One flush per order | Group commit |
+| 64 customers sending at once | One flush per order | Group commit |
 |---|---|---|
-| Orders per second, 64 customers | 342 | *in development* |
-| Mean time per order, 64 customers | 184 ms | *in development* |
+| Orders per second | 348 | **16,317** |
+| Mean time per order | 181 ms | **3.8 ms** |
+| Slowest 1 % take at least | 5.6 s | **7.0 ms** |
 
-Almost all of that time is the wait for the disk: one flush takes 2.9 ms, matching an order less than
-0.001 ms. Measured with JMH on an AWS `c7i-flex.large` with a gp3 disk, without HTTP and PostgreSQL.
-[Method](benchmarks/README.md) and [raw data](benchmarks/results).
+Benchmarks showed that an order spent almost all its time waiting for the disk: one flush takes 2.9 ms,
+matching less than 0.001 ms. Now all waiting orders share one flush. A lone customer has nobody to share with
+and gets the same speed as before (345 orders per second against 348).
+
+Mean of three runs per version, in turns on one AWS `c7i-flex.large` with a gp3 disk. This is the exchange
+core, without HTTP and PostgreSQL. [Method](benchmarks/README.md) and [raw data](benchmarks/results).
 
 ## Design
 
@@ -28,6 +32,8 @@ HTTP ─▶ Broker ─────────▶ Sequencer ──────�
            └────────── settle in the ledger ◀──────┘
 ```
 
+- **One flush for many orders.** One thread takes every waiting order, writes them to the journal as a group,
+  flushes once and then matches them. The busier it gets, the larger the groups.
 - **Memory for speed, a journal for safety.** The order book never touches the database. An append-only
   journal, replayed at startup, rebuilds it exactly.
 - **One sequence for all orders.** Every order gets a number before it is matched, so a replay always

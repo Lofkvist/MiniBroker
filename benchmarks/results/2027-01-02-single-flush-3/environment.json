@@ -1,0 +1,18 @@
+{
+  "label": "single-flush-3",
+  "startedAt": "2027-01-02T02:33:11.156996085Z",
+  "gitCommit": "e5e869ff257eccac218c8a562b80df5dea1d7b30",
+  "uncommittedFiles": "",
+  "machine": "EC2 c7i-flex.large, 20 GB gp3, eu-north-1",
+  "dockerHost": "Ubuntu 24.04.5 LTS",
+  "os": "Linux 7.0.0-1021-aws",
+  "architecture": "amd64",
+  "cpu": "Intel(R) Xeon(R) Platinum 8488C",
+  "processors": "2",
+  "memoryBytes": "3997343744",
+  "fileSystem": "ext4",
+  "java": "Eclipse Adoptium 21.0.13.1+2-LTS",
+  "loadAverageBefore": "1.62353515625",
+  "finishedAt": "2027-01-02T02:44:17.929532636Z",
+  "loadAverageAfter": "1.55126953125"
+}
