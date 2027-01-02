@@ -93,7 +93,8 @@ class BrokerConfiguration {
         return new JournalWriter(journalPath);
     }
 
-    @Bean
+    // Closed before the journal, which it still writes the waiting orders to.
+    @Bean(destroyMethod = "close")
     Sequencer sequencer(JournalWriter journal, RecoveredJournal recovered) {
         return new Sequencer(journal, recovered.engine(), recovered.records().size() + 1L);
     }

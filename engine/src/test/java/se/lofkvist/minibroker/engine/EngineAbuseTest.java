@@ -41,6 +41,7 @@ class EngineAbuseTest {
 
     @AfterEach
     void tearDown() throws IOException {
+        sequencer.close();
         writer.close();
     }
 

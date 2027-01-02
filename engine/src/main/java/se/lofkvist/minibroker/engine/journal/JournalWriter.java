@@ -7,24 +7,26 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 import java.util.zip.CRC32;
 
 import se.lofkvist.minibroker.engine.Side;
 
 // Append-only journal of engine inputs. Not thread-safe: only the sequencer writes.
 //
-// File format, one record after another, all numbers big-endian:
+// File format, one group after another, all numbers big-endian:
 //
 //   length    int    number of bytes in body
 //   checksum  int    CRC32 of body
-//   body:
+//   body: one or more records, each:
 //     sequence  long
 //     type      byte   TYPE_NEW_ORDER or TYPE_CANCEL
 //     payload          the record's fields, in declaration order
 //
-// A record is forced to disk before append returns, and only then may the engine
-// process it. A crash can therefore leave at most one torn record at the end, which
-// JournalReader truncates.
+// A group is forced to disk before append returns, and only then may the engine process
+// its records. A crash can therefore leave at most one torn group at the end, which
+// JournalReader truncates. The checksum covers the whole group because a crash can leave
+// any part of it unwritten, not only the end.
 public class JournalWriter implements AutoCloseable {
 
     // Fixed codes rather than enum ordinals, so reordering an enum cannot change the
@@ -42,10 +44,8 @@ public class JournalWriter implements AutoCloseable {
     // Most bytes a string may take: writeUTF stores the length in two bytes.
     public static final int MAX_STRING_BYTES = 65_535;
 
-    // Appends one record and forces it to disk before returning. A string that does not
-    // fit the format is an IllegalArgumentException, thrown before anything is written,
-    // so it does not leave a torn record.
-    public void append(JournalRecord record) throws IOException {
+    // Throws IllegalArgumentException if append would reject the record.
+    public static void validate(JournalRecord record) {
         switch (record) {
             case JournalRecord.NewOrder o -> {
                 requireFits("Client order id", o.clientOrderId());
@@ -53,10 +53,45 @@ public class JournalWriter implements AutoCloseable {
             }
             case JournalRecord.Cancel c -> requireFits("Symbol", c.symbol());
         }
+    }
 
+    // A group of one.
+    public void append(JournalRecord record) throws IOException {
+        append(List.of(record));
+    }
+
+    // Appends the records as one group and forces it to disk once before returning. After
+    // a crash, either all of them are in the journal or none. A string that does not fit
+    // the format is an IllegalArgumentException, thrown before anything is written, so it
+    // does not leave a torn group.
+    public void append(List<JournalRecord> group) throws IOException {
+        if (group.isEmpty()) {
+            throw new IllegalArgumentException("A journal group must not be empty");
+        }
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
+        for (JournalRecord record : group) {
+            validate(record);
+            encode(record, out);
+        }
 
+        byte[] body = bytes.toByteArray();
+        CRC32 crc = new CRC32();
+        crc.update(body);
+        long checksum = crc.getValue();
+        ByteBuffer buffer = ByteBuffer.allocate(4 + 4 + body.length);
+        buffer.putInt(body.length);
+        buffer.putInt((int) checksum);
+        buffer.put(body);
+        buffer.flip();
+        while (buffer.hasRemaining()) {
+            channel.write(buffer);
+        }
+
+        channel.force(true);
+    }
+
+    private static void encode(JournalRecord record, DataOutputStream out) throws IOException {
         out.writeLong(record.sequence());
         switch (record) {
             case JournalRecord.NewOrder o -> {
@@ -83,21 +118,6 @@ public class JournalWriter implements AutoCloseable {
                 out.writeLong(c.orderId());
             }
         }
-
-        byte[] body = bytes.toByteArray();
-        CRC32 crc = new CRC32();
-        crc.update(body);
-        long checksum = crc.getValue();
-        ByteBuffer buffer = ByteBuffer.allocate(4 + 4 + body.length);
-        buffer.putInt(body.length);
-        buffer.putInt((int) checksum);
-        buffer.put(body);
-        buffer.flip();
-        while (buffer.hasRemaining()) {
-            channel.write(buffer);
-        }
-
-        channel.force(true);
     }
 
     private static void requireFits(String field, String value) {

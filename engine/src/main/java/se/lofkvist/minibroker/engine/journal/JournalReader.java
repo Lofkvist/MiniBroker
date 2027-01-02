@@ -19,8 +19,8 @@ import se.lofkvist.minibroker.engine.Side;
 
 // Reads the journal back for replay. The file format is described in JournalWriter.
 //
-// A crash during append can leave the last record half-written. The engine never saw
-// that record, so it is dropped and the file is truncated to the last complete record.
+// A crash during append can leave the last group half-written. The engine never saw any
+// of its records, so it is dropped and the file is truncated to the last complete group.
 // Damage anywhere else means the journal is corrupt.
 public final class JournalReader {
 
@@ -30,7 +30,7 @@ public final class JournalReader {
     private JournalReader() {
     }
 
-    // Returns every complete record in sequence order and truncates a torn record at the
+    // Returns every complete record in sequence order and truncates a torn group at the
     // end of the file. A missing file is an empty journal.
     public static List<JournalRecord> readAll(Path path) throws IOException {
         if (!Files.exists(path)) {
@@ -44,10 +44,10 @@ public final class JournalReader {
             long tornAt = -1;
 
             while (position < size) {
-                long recordStart = position;
+                long groupStart = position;
 
                 if (size - position < HEADER_BYTES) {
-                    tornAt = recordStart;
+                    tornAt = groupStart;
                     break;
                 }
                 ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
@@ -57,11 +57,11 @@ public final class JournalReader {
                 position += HEADER_BYTES;
 
                 if (length < MIN_BODY_BYTES) {
-                    throw new IOException("Corrupt journal: invalid record length " + length
-                            + " at offset " + recordStart);
+                    throw new IOException("Corrupt journal: invalid group length " + length
+                            + " at offset " + groupStart);
                 }
                 if (size - position < length) {
-                    tornAt = recordStart;
+                    tornAt = groupStart;
                     break;
                 }
                 ByteBuffer body = ByteBuffer.allocate(length);
@@ -72,19 +72,22 @@ public final class JournalReader {
                 crc.update(body.array());
                 if ((int) crc.getValue() != checksum) {
                     if (position == size) {
-                        tornAt = recordStart;
+                        tornAt = groupStart;
                         break;
                     }
-                    throw new IOException("Corrupt journal: checksum mismatch at offset " + recordStart);
+                    throw new IOException("Corrupt journal: checksum mismatch at offset " + groupStart);
                 }
 
-                JournalRecord record = decode(body.array(), recordStart);
-                long expected = records.size() + 1L;
-                if (record.sequence() != expected) {
-                    throw new IOException("Corrupt journal: expected sequence " + expected + " but found "
-                            + record.sequence() + " at offset " + recordStart);
+                DataInputStream in = new DataInputStream(new ByteArrayInputStream(body.array()));
+                while (in.available() > 0) {
+                    JournalRecord record = decode(in, groupStart);
+                    long expected = records.size() + 1L;
+                    if (record.sequence() != expected) {
+                        throw new IOException("Corrupt journal: expected sequence " + expected + " but found "
+                                + record.sequence() + " at offset " + groupStart);
+                    }
+                    records.add(record);
                 }
-                records.add(record);
             }
 
             if (tornAt >= 0) {
@@ -103,12 +106,20 @@ public final class JournalReader {
         buffer.flip();
     }
 
-    private static JournalRecord decode(byte[] body, long offset) throws IOException {
-        DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
+    // Reads one record. offset is where its group starts, for error messages.
+    private static JournalRecord decode(DataInputStream in, long offset) throws IOException {
+        try {
+            return decodeFields(in, offset);
+        } catch (EOFException e) {
+            throw new IOException("Corrupt journal: incomplete record in the group at offset " + offset, e);
+        }
+    }
+
+    private static JournalRecord decodeFields(DataInputStream in, long offset) throws IOException {
         long sequence = in.readLong();
         byte type = in.readByte();
 
-        JournalRecord record = switch (type) {
+        return switch (type) {
             case JournalWriter.TYPE_NEW_ORDER -> new JournalRecord.NewOrder(
                     sequence,
                     in.readLong(),
@@ -127,11 +138,6 @@ public final class JournalReader {
             default -> throw new IOException("Corrupt journal: unknown record type " + type
                     + " at offset " + offset);
         };
-
-        if (in.available() != 0) {
-            throw new IOException("Corrupt journal: trailing bytes in record at offset " + offset);
-        }
-        return record;
     }
 
     private static Side decodeSide(byte code, long offset) throws IOException {

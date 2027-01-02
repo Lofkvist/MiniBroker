@@ -26,9 +26,10 @@ benchmarks/run.sh <label> --include Journal                     # only matching 
 including the wait for other customers. Every customer sends the next order as soon as the previous one is
 done, so this is the latency at full load.
 
-Read the latency percentiles with care. The sequencer's lock is not fair: one customer can take it again and
-again while the others wait. The median then shows the lucky orders, and the longest waits are cut off by the
-end of the batch of 2,000 orders, so they are at least this long. Compare means first.
+Read the latency percentiles of versions before group commit with care. Their sequencer had an unfair lock: one
+customer could take it again and again while the others waited. The median then shows the lucky orders, and the
+longest waits are cut off by the end of the batch of 2,000 orders, so they are at least this long. Compare means
+first.
 
 HTTP, security and PostgreSQL are not included. The order mix is synthetic, not market data.
 

@@ -89,11 +89,11 @@ public class SequencerBenchmark {
     // OrderLatency adds the time each order took, including the wait for other customers.
     // A customer sends the next order when the previous one is done, so this is the
     // latency at full load, not at a fixed order rate.
-    // The batch size limits the longest wait, since the sequencer's lock is not fair:
-    // changing BATCH makes results incomparable with earlier ones.
+    // BATCH must stay the same to compare with the baseline, whose sequencer had an unfair
+    // lock: there, the batch size decided the longest wait.
     //
     // Not JMH's @Threads, which adds up a rate per thread: threads that starve behind the
-    // sequencer's lock then make the sum higher than the number of orders processed.
+    // sequencer then make the sum higher than the number of orders processed.
     @Benchmark
     @OperationsPerInvocation(BATCH)
     public void submit(Customers customers) throws InterruptedException, ExecutionException {
@@ -123,6 +123,7 @@ public class SequencerBenchmark {
     // Every submitted order must be in the journal, and the book must have stayed small.
     @TearDown(Level.Trial)
     public void verifyAndDelete() throws IOException {
+        sequencer.close();
         journal.close();
         long submitted = nextOrderId.get() - 1;
         int records = JournalReader.readAll(journalPath).size();

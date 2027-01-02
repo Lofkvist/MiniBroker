@@ -43,6 +43,7 @@ class SequencerTest {
 
     @AfterEach
     void tearDown() throws IOException {
+        sequencer.close();
         writer.close();
     }
 
@@ -60,9 +61,9 @@ class SequencerTest {
         for (long sequence = 1; sequence <= 4; sequence++) {
             writer.append(new JournalRecord.Cancel(sequence, "VOLV-B", 99));
         }
-        Sequencer resumed = new Sequencer(writer, engine, 5);
-
-        assertEquals(5, resumed.submit(limit(1, 10, Side.BUY, 100, 5)).sequence());
+        try (Sequencer resumed = new Sequencer(writer, engine, 5)) {
+            assertEquals(5, resumed.submit(limit(1, 10, Side.BUY, 100, 5)).sequence());
+        }
         assertEquals(5, JournalReader.readAll(journalPath).size());
     }
 

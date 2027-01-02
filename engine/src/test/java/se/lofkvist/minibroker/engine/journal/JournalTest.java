@@ -23,6 +23,7 @@ class JournalTest {
 
     // Header (8) + sequence (8) + type (1) + UTF symbol (2 + 6) + orderId (8).
     private static final int CANCEL_RECORD_BYTES = 33;
+    private static final int HEADER_BYTES = 8;
 
     @TempDir
     Path dir;
@@ -60,6 +61,62 @@ class JournalTest {
         JournalReader.readAll(journal());
 
         assertEquals(size, Files.size(journal()));
+    }
+
+    // ---- Groups -----------------------------------------------------------------
+
+    @Test
+    void groupsAndSingleRecordsAreReadBackInOrder() throws IOException {
+        try (JournalWriter writer = new JournalWriter(journal())) {
+            writer.append(cancel(1));
+            writer.append(List.of(newOrder(2, Side.BUY, OrderType.LIMIT), cancel(3), cancel(4)));
+            writer.append(cancel(5));
+        }
+
+        assertEquals(List.of(cancel(1), newOrder(2, Side.BUY, OrderType.LIMIT), cancel(3), cancel(4), cancel(5)),
+                JournalReader.readAll(journal()));
+    }
+
+    // Cut anywhere, the group is gone as a whole and the record before it is intact.
+    @Test
+    void tornGroupIsDroppedCompletely() throws IOException {
+        for (int keptBytes = 0; keptBytes < 3 * CANCEL_RECORD_BYTES - 2 * HEADER_BYTES; keptBytes++) {
+            Files.deleteIfExists(journal());
+            writeOneRecordAndAGroupOfThree();
+            truncateTo(CANCEL_RECORD_BYTES + keptBytes);
+
+            assertEquals(List.of(cancel(1)), JournalReader.readAll(journal()), "kept bytes: " + keptBytes);
+            assertEquals(CANCEL_RECORD_BYTES, Files.size(journal()), "kept bytes: " + keptBytes);
+        }
+    }
+
+    // A crash can leave the start of the last group unwritten but not its end.
+    @Test
+    void lastGroupDamagedInTheMiddleIsDroppedCompletely() throws IOException {
+        writeOneRecordAndAGroupOfThree();
+        flipByte(CANCEL_RECORD_BYTES + HEADER_BYTES + 3);
+
+        assertEquals(List.of(cancel(1)), JournalReader.readAll(journal()));
+        assertEquals(CANCEL_RECORD_BYTES, Files.size(journal()));
+    }
+
+    @Test
+    void damagedGroupBeforeTheLastIsAnError() throws IOException {
+        writeOneRecordAndAGroupOfThree();
+        write(List.of(cancel(5)));
+        flipByte(CANCEL_RECORD_BYTES + HEADER_BYTES + 3);
+
+        assertThrows(IOException.class, () -> JournalReader.readAll(journal()));
+    }
+
+    @Test
+    void rejectedRecordLeavesNothingOfItsGroup() throws IOException {
+        JournalRecord tooLong = new JournalRecord.Cancel(2, "S".repeat(JournalWriter.MAX_STRING_BYTES + 1), 1);
+        try (JournalWriter writer = new JournalWriter(journal())) {
+            assertThrows(IllegalArgumentException.class, () -> writer.append(List.of(cancel(1), tooLong)));
+        }
+
+        assertEquals(0, Files.size(journal()));
     }
 
     // ---- Torn tail --------------------------------------------------------------
@@ -154,6 +211,14 @@ class JournalTest {
         return new JournalRecord.Cancel(sequence, "VOLV-B", 100 + sequence);
     }
 
+    private void writeOneRecordAndAGroupOfThree() throws IOException {
+        try (JournalWriter writer = new JournalWriter(journal())) {
+            writer.append(cancel(1));
+            writer.append(List.of(cancel(2), cancel(3), cancel(4)));
+        }
+    }
+
+    // One group per record.
     private void write(List<JournalRecord> records) throws IOException {
         try (JournalWriter writer = new JournalWriter(journal())) {
             for (JournalRecord record : records) {

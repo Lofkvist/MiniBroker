@@ -68,6 +68,7 @@ Code
 - A booking step that crash recovery must not repeat leaves a visible mark in the same transaction (trade row, stored sequence, CANCELLED, REJECTED); `Reconciler` checks the mark before acting.
 - A transaction that changes two accounts (a trade booking, a withdrawal) first locks both, lowest id first (`AccountRepository.lockAccounts`), before touching any other row, so such transactions on the same accounts queue instead of deadlocking.
 - A transaction that checks spendable shares and then removes them without an order (a transfer out) reads the position with `PositionRepository.lockByAccountIdAndSymbol`, so a second one waits and sees the new quantity. EXTERNAL has no positions row, so only the customer's position is locked.
+- Group commit: callers of `Sequencer` queue their input and wait; its one thread takes all that is waiting (at most `MAX_GROUP`), journals it as one group with one flush, then processes it in sequence order. The journal checksums a group as a whole, so a crash keeps all of it or none. `Sequencer.close()` comes before closing the journal.
 - Only the `Sequencer` calls the engine's `processOrder` and `cancel`, except `Replay` at startup. Reads (`bestAsk`, `bestBid`, `snapshot`) go to `MatchingEngine` directly: its methods are `synchronized`, so a read never sees a match half done.
 - Lines at most 120 characters; imports in groups `java`, `javax`, `io`, `org`, `com`, `se` (statics first), sorted, a blank line between groups, unused ones removed. Checkstyle enforces these and fails the build.
 - Domain values that mirror a table row are records (`Account`, `OrderRow`, ...); `Order` is mutable because the engine fills it.
@@ -85,7 +86,7 @@ Step 4: sequencer, journal, replay
 
 - [x] Journal: `JournalRecord`, `JournalWriter`, `JournalReader` (torn-tail truncation, CRC32, sequence check)
 - [x] `Sequencer`: sequence numbers, journal before processing, stop after a failed write
-- [x] Feeding the engine: `synchronized` for now; revisit a single thread reading a queue at the benchmarks
+- [x] Feeding the engine: one thread reading a queue, since group commit (step 9)
 - [x] Wire `Broker` through the `Sequencer`; store `orders.sequence`; journal at `data/journal.bin`
 - [x] Replay at startup, then reconcile the database with the engine (`Replay`, `Reconciler`)
 - [x] Trade ids always start at 1, since replay rebuilds every trade (`MatchingEngine` has no `firstTradeId`)
@@ -123,9 +124,9 @@ Step 9: the performance story (durable and fast)
 
 - [ ] Measure first: JMH for the engine, the journal and the whole chain; latency percentiles (p50, p99, p99.9) with HdrHistogram; on Linux, since `force()` on macOS does not always reach the disk
 - [ ] Load test over HTTP with many simulated users, security included
-- [ ] Group commit in the journal: one fsync for every order waiting, each order still on disk before it is matched
+- [x] Group commit in the journal: one fsync for every order waiting, each order still on disk before it is matched
 - [ ] Measure again; before and after numbers in the README
-- [ ] Optional: one thread owns the engine and reads orders from a queue, instead of `synchronized`
+- Decided against: a second thread that matches while the first flushes. Matching a group of 64 takes about 0.01 ms, the flush 2.9 ms, so it would gain under 1 %.
 
 Step 10: operations
 

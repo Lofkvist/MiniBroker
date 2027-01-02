@@ -38,8 +38,8 @@ class ReplayTest {
     void replayReturnsWhatTheSequencerReturned() throws IOException {
         Path journalPath = dir.resolve("journal.bin");
         List<Sequencer.Result> original = new ArrayList<>();
-        try (JournalWriter writer = new JournalWriter(journalPath)) {
-            Sequencer sequencer = new Sequencer(writer, new MatchingEngine(), 1);
+        try (JournalWriter writer = new JournalWriter(journalPath);
+                Sequencer sequencer = new Sequencer(writer, new MatchingEngine(), 1)) {
             original.add(sequencer.submit(limit(1, 10, Side.SELL, 100, 5)));
             original.add(sequencer.submit(limit(2, 10, Side.SELL, 101, 5)));
             original.add(sequencer.submit(limit(3, 20, Side.BUY, 101, 8))); // fills 1, part of 2
